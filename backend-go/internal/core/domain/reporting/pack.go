@@ -38,9 +38,11 @@ import (
 //     statement; the pack parity surface is the reference's.
 
 // PackSplit is one personal/business apportionment record. The reference
-// reads only `personal_amount` off each entry (and the list's length).
+// reads only `personal_amount` off each entry (and the list's length): a
+// MISSING key reads as "0", but a present null/empty/garbage value raises —
+// the pointer keeps the two apart, so a silently-zero split is impossible.
 type PackSplit struct {
-	PersonalAmount string `json:"personal_amount"`
+	PersonalAmount *string `json:"personal_amount"`
 }
 
 // CustomAJE is one opaque custom adjusting-entry record; the pack counts
@@ -164,13 +166,14 @@ func GeneratePack(in PackInput) (*Pack, error) {
 		return nil, err
 	}
 	// The pack's own consistency proofs read the pack's trial-balance-delta
-	// cash flow (computed_ending_cash), not the transaction-level statement;
+	// cash flow's computed_ending_cash, not the transaction-level statement;
 	// one derivation builds both, mirroring the reference's single
 	// computed_ending_cash.
-	cf, computedEnding, err := packCashFlowCore(f, in.Period, in.Currency)
+	cf, err := PackCashFlowStatement(f, in.Period, in.Currency)
 	if err != nil {
 		return nil, err
 	}
+	computedEnding := cf.EndingCashBalance
 	// BL-20: the pack's tax schedule carries the corrected boxes; the
 	// schedule's warnings (input-tax pending, not filing ready) are
 	// deliberately dropped here — the reference's pack has no warnings field
@@ -224,17 +227,6 @@ func GeneratePack(in PackInput) (*Pack, error) {
 	}, nil
 }
 
-// packCashFlowCore derives the section-4 statement once and returns its
-// computed_ending_cash with it — the single-derivation property the
-// reference's one local variable guarantees.
-func packCashFlowCore(f *WindowFigures, period, currency string) (*CashFlowStatementReport, money.Money, error) {
-	cf, err := PackCashFlowStatement(f, period, currency)
-	if err != nil {
-		return nil, money.Money{}, err
-	}
-	return cf, cf.EndingCashBalance, nil
-}
-
 // packOperatingNet is section 4's cf_operating: the period profit plus
 // depreciation, less the working-capital movements — one q4 over the whole
 // chain, exactly as the reference writes the expression.
@@ -253,21 +245,47 @@ func packCapexOutflow(f *WindowFigures) (money.Money, error) {
 	return negDisplay(move), nil
 }
 
+// The detail schedules' fixed reviewer/agent annotations (the reference's
+// literals; one definition each so a reference rename updates everywhere).
+const (
+	detailPreparedBy = "bookkeeper-maker-01"
+	detailReviewedBy = "controller-checker-01"
+)
+
+// The cash-flow line labels are frozen wire strings shared by BOTH
+// derivations — the transaction-level classified statement (cashflow.go)
+// and the pack's trial-balance-delta statement — so the two surfaces
+// cannot drift on a rename.
+const (
+	cfLabelNetProfit      = "Net Profit for the Period (本期淨利)"
+	cfLabelDepAddBack     = "Add back: Depreciation & Amortization (加：折舊及攤銷)"
+	cfLabelARMovement     = "Increase / Decrease in Accounts Receivable (應收賬款變動)"
+	cfLabelPrepayMovement = "Increase / Decrease in Prepayments & Input Tax (預付及留抵稅額變動)"
+	cfLabelAPMovement     = "Increase / Decrease in Payables & Accruals (應付及應計費用變動)"
+	cfLabelTaxMovement    = "Increase / Decrease in Statutory Taxes Payable (應交稅費變動)"
+	cfLabelCollected      = "Cash Received from Customers (銷售商品、提供勞務收到的現金)"
+	cfLabelPaidSuppliers  = "Cash Paid to Suppliers & Employees (購買商品、接受勞務及營運支付的現金)"
+	cfLabelPaidTaxes      = "Cash Paid for Taxes & Levies (支付的各項稅費)"
+	cfLabelCapex          = "Payments for Property, Plant & Equipment (購建固定資產支付的現金)"
+	cfLabelCapital        = "Capital Contributions / Dividends (吸收投資或分配股利)"
+	cfLabelDirectorLoan   = "Net Director's Loan / Owner Drawings Movement (股東/業主往來資金變動)"
+)
+
 // packSplitTotal is the reference's raw exact sum of the personal amounts
 // (Decimal(str(x.get("personal_amount", "0"))), quantized nowhere); both
 // the DIRECTOR schedule and the APPLIED compliance detail render it. A
-// malformed amount fails the pack — a silently-zero split would understate
-// the owner's drawings.
+// missing amount reads as "0"; a present null/empty/garbage value fails the
+// pack (the reference's Decimal(str(None)) raises) — a silently-zero split
+// would understate the owner's drawings.
 func packSplitTotal(splits []PackSplit) (money.Money, error) {
 	total := zeroQ4
 	for _, split := range splits {
-		amount := split.PersonalAmount
-		if amount == "" {
-			amount = "0"
+		if split.PersonalAmount == nil {
+			continue // the reference's .get(key, "0") default
 		}
-		parsed, err := money.Parse(amount)
+		parsed, err := money.Parse(*split.PersonalAmount)
 		if err != nil {
-			return money.Money{}, fmt.Errorf("personal split amount %q: %w", split.PersonalAmount, err)
+			return money.Money{}, fmt.Errorf("personal split amount %q: %w", *split.PersonalAmount, err)
 		}
 		total = total.Add(parsed)
 	}
@@ -311,17 +329,17 @@ func PackCashFlowStatement(f *WindowFigures, period, currency string) (*CashFlow
 		return nil, err
 	}
 	indirect := []CFLine{
-		{StatementRef: "PL", Label: "Net Profit for the Period (本期淨利)", Amount: f.WindowNetProfit},
-		{StatementRef: "FA", Label: "Add back: Depreciation & Amortization (加：折舊及攤銷)", Amount: f.TotalDep},
-		{StatementRef: "AR", Label: "Increase / Decrease in Accounts Receivable (應收賬款變動)", Amount: negDisplay(f.DeltaAR)},
-		{StatementRef: "PREPAY", Label: "Increase / Decrease in Prepayments & Input Tax (預付及留抵稅額變動)", Amount: negDisplay(f.DeltaPrepay)},
-		{StatementRef: "AP", Label: "Increase / Decrease in Payables & Accruals (應付及應計費用變動)", Amount: f.DeltaAP},
-		{StatementRef: "TAX", Label: "Increase / Decrease in Statutory Taxes Payable (應交稅費變動)", Amount: f.DeltaTax},
+		{StatementRef: "PL", Label: cfLabelNetProfit, Amount: f.WindowNetProfit},
+		{StatementRef: "FA", Label: cfLabelDepAddBack, Amount: f.TotalDep},
+		{StatementRef: "AR", Label: cfLabelARMovement, Amount: negDisplay(f.DeltaAR)},
+		{StatementRef: "PREPAY", Label: cfLabelPrepayMovement, Amount: negDisplay(f.DeltaPrepay)},
+		{StatementRef: "AP", Label: cfLabelAPMovement, Amount: f.DeltaAP},
+		{StatementRef: "TAX", Label: cfLabelTaxMovement, Amount: f.DeltaTax},
 	}
 	memo := []CFLine{
-		{StatementRef: "AR", Label: "Cash Received from Customers (銷售商品、提供勞務收到的現金)", Amount: collected},
-		{StatementRef: "AP", Label: "Cash Paid to Suppliers & Employees (購買商品、接受勞務及營運支付的現金)", Amount: negDisplay(paidSupplies)},
-		{StatementRef: "TAX", Label: "Cash Paid for Taxes & Levies (支付的各項稅費)", Amount: negDisplay(paidTaxes)},
+		{StatementRef: "AR", Label: cfLabelCollected, Amount: collected},
+		{StatementRef: "AP", Label: cfLabelPaidSuppliers, Amount: negDisplay(paidSupplies)},
+		{StatementRef: "TAX", Label: cfLabelPaidTaxes, Amount: negDisplay(paidTaxes)},
 	}
 	return &CashFlowStatementReport{
 		StatementCode:                  "CF",
@@ -331,24 +349,18 @@ func PackCashFlowStatement(f *WindowFigures, period, currency string) (*CashFlow
 		DirectMethodOperatingMemo:      memo,
 		NetCashFromOperatingActivities: opNet,
 		InvestingActivities: []CFLine{
-			{StatementRef: "FA", Label: "Payments for Property, Plant & Equipment (購建固定資產支付的現金)", Amount: capex},
+			{StatementRef: "FA", Label: cfLabelCapex, Amount: capex},
 		},
 		NetCashFromInvestingActivities: capex,
 		FinancingActivities: []CFLine{
-			{StatementRef: "EQ", Label: "Capital Contributions / Dividends (吸收投資或分配股利)", Amount: f.CapitalOrDrawingsDelta},
-			{StatementRef: "DIRECTOR", Label: "Net Director's Loan / Owner Drawings Movement (股東/業主往來資金變動)", Amount: f.DirLoanCashImpact},
+			{StatementRef: "EQ", Label: cfLabelCapital, Amount: f.CapitalOrDrawingsDelta},
+			{StatementRef: "DIRECTOR", Label: cfLabelDirectorLoan, Amount: f.DirLoanCashImpact},
 		},
 		NetCashFromFinancingActivities: finNet,
 		NetIncreaseInCash:              net,
 		OpeningCashBalance:             f.OpeningCash,
 		EndingCashBalance:              computedEnding,
 	}, nil
-}
-
-// packConsistencyChecks ports the pack's consistency_checks dict over the
-// pack's own computed ending cash.
-func packConsistencyChecks(comp *TrialBalanceCompilation, f *WindowFigures, computedEnding money.Money) (*ConsistencyCheckReport, error) {
-	return buildConsistencyChecks(comp, f, computedEnding)
 }
 
 // packDetailSchedules ports section 6: the drill-down schedules with their
@@ -422,8 +434,8 @@ func packDetailSchedules(in PackInput, comp *TrialBalanceCompilation, f *WindowF
 			SubledgerBalance:     nil,
 			ReconciliationStatus: "NOT_PERFORMED",
 			Variance:             zero,
-			PreparedBy:           "bookkeeper-maker-01",
-			ReviewedBy:           "controller-checker-01",
+			PreparedBy:           detailPreparedBy,
+			ReviewedBy:           detailReviewedBy,
 			Note:                 "GL Cash Tied to Statement of Cash Flows; External Bank Feed NOT_PERFORMED (Standalone Desktop Mode)",
 			AgentReasoning: "Internal General Ledger cash accounts reconciled against Statement of Cash Flows operating, " +
 				"investing, and financing movements. External open banking feed and bank statement PDF OCR " +
@@ -442,8 +454,8 @@ func packDetailSchedules(in PackInput, comp *TrialBalanceCompilation, f *WindowF
 			SubledgerBalance:     nil,
 			ReconciliationStatus: "GL_CONTROL_ACCOUNT_ONLY",
 			Variance:             zero,
-			PreparedBy:           "bookkeeper-maker-01",
-			ReviewedBy:           "controller-checker-01",
+			PreparedBy:           detailPreparedBy,
+			ReviewedBy:           detailReviewedBy,
 			Note:                 "GL control account 1210 agreed; External Invoicing Aging Feed NOT_INTEGRATED",
 			AgentReasoning: "Trade AR control account balances tied to General Ledger trial balance. " +
 				"Automated debtor sub-ledger aging and ECL calculation not performed due to absence of external CRM/ERP sync.",
@@ -457,8 +469,8 @@ func packDetailSchedules(in PackInput, comp *TrialBalanceCompilation, f *WindowF
 			GLBalance:        f.EndingPrepay,
 			SubledgerBalance: value(f.EndingPrepay),
 			Variance:         zero,
-			PreparedBy:       "bookkeeper-maker-01",
-			ReviewedBy:       "controller-checker-01",
+			PreparedBy:       detailPreparedBy,
+			ReviewedBy:       detailReviewedBy,
 			Note:             "Prepaid amortization AJE posted & Input Tax verified against GL",
 			AgentReasoning:   "Amortized prepayments and verified recoverable GST/VAT input tax on business expenses.",
 			Items: []DetailScheduleItem{
@@ -474,8 +486,8 @@ func packDetailSchedules(in PackInput, comp *TrialBalanceCompilation, f *WindowF
 			GLBalance:        f.DirLoanNet,
 			SubledgerBalance: value(f.DirLoanNet),
 			Variance:         zero,
-			PreparedBy:       "bookkeeper-maker-01",
-			ReviewedBy:       "controller-checker-01",
+			PreparedBy:       detailPreparedBy,
+			ReviewedBy:       detailReviewedBy,
 			Note:             directLoanNote,
 			AgentReasoning: "Automatically isolated non-business portions of mixed expenses into Account 2190 (DD) " +
 				"so personal spending never pollutes P&L expenses or input VAT/GST claims.",
@@ -491,8 +503,8 @@ func packDetailSchedules(in PackInput, comp *TrialBalanceCompilation, f *WindowF
 			GLBalance:        f.NetBookValueFA,
 			SubledgerBalance: value(f.NetBookValueFA),
 			Variance:         zero,
-			PreparedBy:       "bookkeeper-maker-01",
-			ReviewedBy:       "controller-checker-01",
+			PreparedBy:       detailPreparedBy,
+			ReviewedBy:       detailReviewedBy,
 			Note:             "Fixed Asset Gross Cost and Depreciation roll-forward agrees to GL and Investing Cash Flow",
 			AgentReasoning:   "Calculated monthly depreciation across equipment and verified gross additions against investing cash outflows.",
 			Items: []DetailScheduleItem{
@@ -510,8 +522,8 @@ func packDetailSchedules(in PackInput, comp *TrialBalanceCompilation, f *WindowF
 			SubledgerBalance:     nil,
 			ReconciliationStatus: "GL_CONTROL_ACCOUNT_ONLY",
 			Variance:             zero,
-			PreparedBy:           "bookkeeper-maker-01",
-			ReviewedBy:           "controller-checker-01",
+			PreparedBy:           detailPreparedBy,
+			ReviewedBy:           detailReviewedBy,
 			Note:                 "AP & Accruals GL balance verified; 3-Way PO/Invoice Matching: NOT_PERFORMED",
 			AgentReasoning:       "Reconciled open vendor payables and accrued expenses in GL. External 3-way PO/Invoice/GRN matching not performed.",
 			Items: []DetailScheduleItem{
@@ -527,8 +539,8 @@ func packDetailSchedules(in PackInput, comp *TrialBalanceCompilation, f *WindowF
 			GLBalance:        negDisplay(f.EndingTaxPayable),
 			SubledgerBalance: value(negDisplay(f.EndingTaxPayable)),
 			Variance:         zero,
-			PreparedBy:       "bookkeeper-maker-01",
-			ReviewedBy:       "controller-checker-01",
+			PreparedBy:       detailPreparedBy,
+			ReviewedBy:       detailReviewedBy,
 			Note:             tax.ReliefApplied,
 			AgentReasoning: fmt.Sprintf("Computed indirect tax (VAT/GST/Use Tax) and statutory tax provision under %s SME rules.",
 				in.Jurisdiction),
@@ -539,8 +551,8 @@ func packDetailSchedules(in PackInput, comp *TrialBalanceCompilation, f *WindowF
 			GLBalance:        negDisplay(f.TotalEquity),
 			SubledgerBalance: value(negDisplay(f.TotalEquity)),
 			Variance:         zero,
-			PreparedBy:       "bookkeeper-maker-01",
-			ReviewedBy:       "controller-checker-01",
+			PreparedBy:       detailPreparedBy,
+			ReviewedBy:       detailReviewedBy,
 			Note:             "Net Profit from PL reconciled to Ending Equity",
 			AgentReasoning:   "Verified opening share/owner capital plus current period net profit tie out to Balance Sheet Equity.",
 			Items: []DetailScheduleItem{
@@ -555,8 +567,8 @@ func packDetailSchedules(in PackInput, comp *TrialBalanceCompilation, f *WindowF
 			GLBalance:        f.AllTimeProfit,
 			SubledgerBalance: value(f.AllTimeProfit),
 			Variance:         zero,
-			PreparedBy:       "bookkeeper-maker-01",
-			ReviewedBy:       "controller-checker-01",
+			PreparedBy:       detailPreparedBy,
+			ReviewedBy:       detailReviewedBy,
 			Note:             "Cut-off tested; personal expenses excluded",
 			AgentReasoning:   "Verified revenue cut-off and confirmed all month-end depreciation, prepaid amortization, and accrual AJEs are reflected.",
 			Items: []DetailScheduleItem{
@@ -609,16 +621,16 @@ func packCloseChecklist(in PackInput, f *WindowFigures) []CloseChecklistStep {
 	}
 	return []CloseChecklistStep{
 		{Step: 1, Code: "BANK_REC_WP_A", Title: "Bank Feeds Reconciled to Statement (銀行流水對賬)", StatementRef: "CASH",
-			Agent: "bookkeeper-maker-01", Status: "NOT_PERFORMED",
+			Agent: detailPreparedBy, Status: "NOT_PERFORMED",
 			Note: "Open Banking live feed not integrated in desktop standalone mode. Manual bank reconciliation required."},
 		{Step: 2, Code: "OWNER_SPLIT_WP_DD", Title: "Mixed Personal/Business Expenses Apportioned (公私混用費用拆分與股東往來檢核)", StatementRef: "DIRECTOR",
-			Agent: "bookkeeper-maker-01", Status: step2},
+			Agent: detailPreparedBy, Status: step2},
 		{Step: 3, Code: "PREPAY_FA_AJE_WP_CF", Title: "Prepayments & Fixed Asset Depreciation AJEs Posted (預付攤銷與折舊提列)", StatementRef: "FA",
-			Agent: "bookkeeper-maker-01", Status: "COMPLETED"},
+			Agent: detailPreparedBy, Status: "COMPLETED"},
 		{Step: 4, Code: "STATUTORY_TAX_WP_CC", Title: fmt.Sprintf("Statutory Tax & %s Return Boxes Verified (稅務申報與預留稅款計算)", in.Jurisdiction), StatementRef: "TAX",
-			Agent: "bookkeeper-maker-01", Status: "COMPLETED"},
+			Agent: detailPreparedBy, Status: "COMPLETED"},
 		{Step: 5, Code: "THREE_STMT_PROOF", Title: "Balance check: trial balance, balance sheet equation, cash flow (三大報表平衡與現金流量勾稽)", StatementRef: "BS",
-			Agent: "controller-checker-01", Status: "COMPLETED"},
+			Agent: detailReviewedBy, Status: "COMPLETED"},
 		{Step: 6, Code: "CPA_FINAL_LOCK", Title: "Human CPA / Founder Final Sign-Off & Period Lock (會計師/創辦人簽核封存)", StatementRef: "EQ",
 			Agent: "Griffin (CPA)", Status: step6},
 	}

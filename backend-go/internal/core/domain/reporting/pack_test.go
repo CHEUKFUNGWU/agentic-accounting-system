@@ -122,12 +122,12 @@ func TestPackZeroInputCreditsEvenWithPrepay(t *testing.T) {
 		Jurisdiction: "AU", Standard: "IFRS", Currency: "AUD", Period: "2026-10",
 		ReportingStatus: "READY",
 	}
+	zero, err := money.Parse("0.0000")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, s := range seeds {
 		opening, err := money.Parse(s.opening)
-		if err != nil {
-			t.Fatal(err)
-		}
-		zero, err := money.Parse("0.0000")
 		if err != nil {
 			t.Fatal(err)
 		}
