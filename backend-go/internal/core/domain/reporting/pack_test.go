@@ -155,3 +155,22 @@ func TestPackZeroInputCreditsEvenWithPrepay(t *testing.T) {
 		t.Fatalf("jurisdiction = %q, want the requested AU (no fallback)", pack.StatutoryTaxSchedule.Jurisdiction)
 	}
 }
+
+// TestPackJurisdictionRefusalPropagates: an unsupported jurisdiction fails
+// the whole pack (fail closed) — the AU fallback the reference performs is
+// the BL-20 defect, and the pack surface must propagate the schedule's
+// refusal rather than swallow it.
+func TestPackJurisdictionRefusalPropagates(t *testing.T) {
+	in := PackInput{
+		EntityCode: "E1", LegalName: "Demo", Structure: StructureSMECorp,
+		Jurisdiction: "CA", Standard: "IFRS", Currency: "CAD", Period: "2026-10",
+		ReportingStatus: "READY",
+	}
+	_, err := GeneratePack(in)
+	if err == nil {
+		t.Fatal("CA pack generated; want the unsupported-jurisdiction refusal")
+	}
+	if !strings.Contains(err.Error(), "FILING_JURISDICTION_UNSUPPORTED") {
+		t.Fatalf("refusal = %v, want FILING_JURISDICTION_UNSUPPORTED", err)
+	}
+}

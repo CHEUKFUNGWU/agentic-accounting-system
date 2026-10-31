@@ -558,22 +558,30 @@ type ConsistencyCheckReport struct {
 // to actual cash legs by construction (BL-12/18), so a mismatch names
 // missing cash accounts, not rounding.
 func ConsistencyChecks(comp *TrialBalanceCompilation, f *WindowFigures, cf *CashFlowStatementReport) (*ConsistencyCheckReport, error) {
-	t := &comp.Totals
+	return buildConsistencyChecks(comp, f, cf.EndingCashBalance)
+}
+
+// buildConsistencyChecks is the one consistency-proof construction both
+// surfaces share: the classified-statement surface ties to its own ending
+// balance, the pack surface to the pack's trial-balance-delta computed
+// ending — the caller decides which ending cash the proof reads.
+func buildConsistencyChecks(comp *TrialBalanceCompilation, f *WindowFigures, computedEnding money.Money) (*ConsistencyCheckReport, error) {
 	variance, err := q4(f.TotalAssets.Sub(f.TotalLiabAndEquity))
 	if err != nil {
 		return nil, err
 	}
-	cfVariance, err := q4(cf.EndingCashBalance.Sub(f.EndingCash))
+	cfVariance, err := q4(computedEnding.Sub(f.EndingCash))
 	if err != nil {
 		return nil, err
 	}
+	t := &comp.Totals
 	return &ConsistencyCheckReport{
 		TrialBalanceBalanced:         t.TotalUnadjustedDebit.Equal(t.TotalUnadjustedCredit),
 		AdjustmentsBalanced:          t.TotalAdjustmentDebit.Equal(t.TotalAdjustmentCredit),
 		ReportedBalanceBalanced:      t.TotalAdjustedDebit.Equal(t.TotalAdjustedCredit),
 		BalanceSheetEquationBalanced: f.TotalAssets.Equal(f.TotalLiabAndEquity),
 		BalanceSheetVariance:         variance,
-		CashFlowReconcilesToBSCash:   cf.EndingCashBalance.Equal(f.EndingCash),
+		CashFlowReconcilesToBSCash:   computedEnding.Equal(f.EndingCash),
 		CashFlowVariance:             cfVariance,
 		NetProfitFlowsToEquity:       f.OpeningEquityAndCapital.Add(f.AllTimeProfit).Equal(f.TotalEquity),
 	}, nil

@@ -21,7 +21,10 @@ import (
 //     opening is zero — the fixture condition. Where the reference keeps a
 //     cumulative figure (the balance-sheet equity, the consistency proof,
 //     the KPI net profit), the assembly uses the cumulative chain
-//     (AllTimeProfit) exactly as the reference names it.
+//     (AllTimeProfit) exactly as the reference names it. The margin
+//     percentages stay window-based (marginPcts) — under the parity
+//     condition the two bases coincide, and the window base is the decided
+//     SRC-0027 semantics the statements carry.
 //   - BL-20: the pack's statutory tax schedule keeps the reference's
 //     output-side boxes but reports zero input-tax credits and no AU
 //     fallback. The fixtures seed a zero prepayment balance, which makes
@@ -160,25 +163,32 @@ func GeneratePack(in PackInput) (*Pack, error) {
 	if err != nil {
 		return nil, err
 	}
-	cf, err := PackCashFlowStatement(f, in.Period, in.Currency)
+	// The pack's own consistency proofs read the pack's trial-balance-delta
+	// cash flow (computed_ending_cash), not the transaction-level statement;
+	// one derivation builds both, mirroring the reference's single
+	// computed_ending_cash.
+	cf, computedEnding, err := packCashFlowCore(f, in.Period, in.Currency)
 	if err != nil {
 		return nil, err
 	}
+	// BL-20: the pack's tax schedule carries the corrected boxes; the
+	// schedule's warnings (input-tax pending, not filing ready) are
+	// deliberately dropped here — the reference's pack has no warnings field
+	// — and the P5 transport envelope reattaches them outside the parity
+	// surface.
 	tax, _, err := StatutoryTaxSchedule(f, in.Jurisdiction)
 	if err != nil {
 		return nil, err
 	}
-	// The pack's own consistency proofs read the pack's trial-balance-delta
-	// cash flow (computed_ending_cash), not the transaction-level statement.
-	computedEnding, err := packComputedEndingCash(f)
-	if err != nil {
-		return nil, err
-	}
-	checks, err := packConsistencyChecks(comp, f, computedEnding)
+	checks, err := buildConsistencyChecks(comp, f, computedEnding)
 	if err != nil {
 		return nil, err
 	}
 	schedules, err := packDetailSchedules(in, comp, f, tax)
+	if err != nil {
+		return nil, err
+	}
+	compliance, err := complianceChecks(in, f)
 	if err != nil {
 		return nil, err
 	}
@@ -208,28 +218,21 @@ func GeneratePack(in PackInput) (*Pack, error) {
 		DetailSchedules:           schedules,
 		StatutoryTaxSchedule:      tax,
 		CloseChecklist:            packCloseChecklist(in, f),
-		OPCAndSMEComplianceChecks: complianceChecks(in, f),
+		OPCAndSMEComplianceChecks: compliance,
 		ConsistencyChecks:         checks,
 		KPISummary:                kpi,
 	}, nil
 }
 
-// packComputedEndingCash is section 4's computed_ending_cash: opening cash
-// plus the trial-balance-delta movements.
-func packComputedEndingCash(f *WindowFigures) (money.Money, error) {
-	opNet, err := packOperatingNet(f)
+// packCashFlowCore derives the section-4 statement once and returns its
+// computed_ending_cash with it — the single-derivation property the
+// reference's one local variable guarantees.
+func packCashFlowCore(f *WindowFigures, period, currency string) (*CashFlowStatementReport, money.Money, error) {
+	cf, err := PackCashFlowStatement(f, period, currency)
 	if err != nil {
-		return money.Money{}, err
+		return nil, money.Money{}, err
 	}
-	capex, err := packCapexOutflow(f)
-	if err != nil {
-		return money.Money{}, err
-	}
-	net, err := q4(opNet.Add(capex).Add(f.CapitalOrDrawingsDelta).Add(f.DirLoanCashImpact))
-	if err != nil {
-		return money.Money{}, err
-	}
-	return q4(f.OpeningCash.Add(net))
+	return cf, cf.EndingCashBalance, nil
 }
 
 // packOperatingNet is section 4's cf_operating: the period profit plus
@@ -248,6 +251,27 @@ func packCapexOutflow(f *WindowFigures) (money.Money, error) {
 		return money.Money{}, err
 	}
 	return negDisplay(move), nil
+}
+
+// packSplitTotal is the reference's raw exact sum of the personal amounts
+// (Decimal(str(x.get("personal_amount", "0"))), quantized nowhere); both
+// the DIRECTOR schedule and the APPLIED compliance detail render it. A
+// malformed amount fails the pack — a silently-zero split would understate
+// the owner's drawings.
+func packSplitTotal(splits []PackSplit) (money.Money, error) {
+	total := zeroQ4
+	for _, split := range splits {
+		amount := split.PersonalAmount
+		if amount == "" {
+			amount = "0"
+		}
+		parsed, err := money.Parse(amount)
+		if err != nil {
+			return money.Money{}, fmt.Errorf("personal split amount %q: %w", split.PersonalAmount, err)
+		}
+		total = total.Add(parsed)
+	}
+	return total, nil
 }
 
 // PackCashFlowStatement ports section 4: the pack's cash flow derived from
@@ -324,25 +348,7 @@ func PackCashFlowStatement(f *WindowFigures, period, currency string) (*CashFlow
 // packConsistencyChecks ports the pack's consistency_checks dict over the
 // pack's own computed ending cash.
 func packConsistencyChecks(comp *TrialBalanceCompilation, f *WindowFigures, computedEnding money.Money) (*ConsistencyCheckReport, error) {
-	variance, err := q4(f.TotalAssets.Sub(f.TotalLiabAndEquity))
-	if err != nil {
-		return nil, err
-	}
-	cfVariance, err := q4(computedEnding.Sub(f.EndingCash))
-	if err != nil {
-		return nil, err
-	}
-	t := &comp.Totals
-	return &ConsistencyCheckReport{
-		TrialBalanceBalanced:         t.TotalUnadjustedDebit.Equal(t.TotalUnadjustedCredit),
-		AdjustmentsBalanced:          t.TotalAdjustmentDebit.Equal(t.TotalAdjustmentCredit),
-		ReportedBalanceBalanced:      t.TotalAdjustedDebit.Equal(t.TotalAdjustedCredit),
-		BalanceSheetEquationBalanced: f.TotalAssets.Equal(f.TotalLiabAndEquity),
-		BalanceSheetVariance:         variance,
-		CashFlowReconcilesToBSCash:   computedEnding.Equal(f.EndingCash),
-		CashFlowVariance:             cfVariance,
-		NetProfitFlowsToEquity:       f.OpeningEquityAndCapital.Add(f.AllTimeProfit).Equal(f.TotalEquity),
-	}, nil
+	return buildConsistencyChecks(comp, f, computedEnding)
 }
 
 // packDetailSchedules ports section 6: the drill-down schedules with their
@@ -370,17 +376,9 @@ func packDetailSchedules(in PackInput, comp *TrialBalanceCompilation, f *WindowF
 	// The personal-split total is the reference's raw exact sum — quantized
 	// nowhere before it renders into the DIRECTOR schedule and the APPLIED
 	// compliance detail.
-	splitTotal := zeroQ4
-	for _, split := range in.PersonalSplits {
-		amount := split.PersonalAmount
-		if amount == "" {
-			amount = "0"
-		}
-		parsed, err := money.Parse(amount)
-		if err != nil {
-			return nil, fmt.Errorf("personal split amount %q: %w", split.PersonalAmount, err)
-		}
-		splitTotal = splitTotal.Add(parsed)
+	splitTotal, err := packSplitTotal(in.PersonalSplits)
+	if err != nil {
+		return nil, err
 	}
 	prepayOpNet, err := q4(f.EndingPrepay.Sub(f.OpeningPrepay).Add(prepayAJECredit))
 	if err != nil {
@@ -628,7 +626,7 @@ func packCloseChecklist(in PackInput, f *WindowFigures) []CloseChecklistStep {
 
 // complianceChecks ports section 7: the OPC director-loan governance checks
 // per jurisdiction and the personal-split apportionment record.
-func complianceChecks(in PackInput, f *WindowFigures) []ComplianceCheck {
+func complianceChecks(in PackInput, f *WindowFigures) ([]ComplianceCheck, error) {
 	var out []ComplianceCheck
 	if in.Structure == StructureOPCLimited {
 		var rule, creditDetail, debitDetail string
@@ -662,15 +660,9 @@ func complianceChecks(in PackInput, f *WindowFigures) []ComplianceCheck {
 	}
 	if len(in.PersonalSplits) > 0 {
 		// The reference renders the raw exact split sum here (no quantize).
-		total := zeroQ4
-		for _, split := range in.PersonalSplits {
-			amount := split.PersonalAmount
-			if amount == "" {
-				amount = "0"
-			}
-			if parsed, err := money.Parse(amount); err == nil {
-				total = total.Add(parsed)
-			}
+		total, err := packSplitTotal(in.PersonalSplits)
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, ComplianceCheck{
 			Rule:   "Mixed Personal/Business Expense Apportionment (公私混用費用自動拆賬)",
@@ -679,7 +671,7 @@ func complianceChecks(in PackInput, f *WindowFigures) []ComplianceCheck {
 				len(in.PersonalSplits), in.Currency, total.String()),
 		})
 	}
-	return out
+	return out, nil
 }
 
 // packKPISummary ports section 9.

@@ -36,10 +36,13 @@ var supportedFilingJurisdictions = map[string]bool{
 
 // StatutoryTaxReport is the reference's statutory_tax_schedule dict.
 type StatutoryTaxReport struct {
-	StatementRef               string                 `json:"statement_ref"` // "TAX"
-	Jurisdiction               string                 `json:"jurisdiction"`
-	ReturnFormName             string                 `json:"return_form_name"`
-	ReliefApplied              string                 `json:"relief_applied"`
+	StatementRef   string `json:"statement_ref"` // "TAX"
+	Jurisdiction   string `json:"jurisdiction"`
+	ReturnFormName string `json:"return_form_name"`
+	ReliefApplied  string `json:"relief_applied"`
+	// FilingBoxes is written ONLY through the box closure below — the
+	// boxOrder sidecar must stay in lockstep with it (the pack's TAX
+	// schedule renders the boxes as an ordered list from boxOrder).
 	FilingBoxes                map[string]money.Money `json:"filing_boxes"`
 	TotalStatutoryTaxPayable   money.Money            `json:"total_statutory_tax_payable"`
 	EndingCashBalance          money.Money            `json:"ending_cash_balance"`

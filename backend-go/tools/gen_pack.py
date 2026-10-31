@@ -141,8 +141,12 @@ PACK_SCENARIOS = [
      [{"personal_amount": "300.0000"}, {"personal_amount": "120.5000"}], 0),
     ("pack_hk_company_dirloan_credit", DIRECTOR_LIABILITY_ROWS, "HK",
      EntityLegalStructure.SME_CORP, "HKD", "READY", [], 2),
+    ("pack_hk_sole_proprietor", CASH_MONTH_ROWS, "HK",
+     EntityLegalStructure.SOLE_PROPRIETOR, "HKD", "READY", [], 0),
     ("pack_us_margin", MARGIN_HALF_EVEN_ROWS, "US", EntityLegalStructure.SME_CORP,
      "USD", "READY", [], 0),
+    ("pack_sg_opc_ready", CASH_MONTH_ROWS, "SG", EntityLegalStructure.OPC_LIMITED,
+     "SGD", "READY", [], 0),
     ("pack_eu_company", CASH_MONTH_ROWS, "EU", EntityLegalStructure.SME_CORP,
      "EUR", "READY", [], 0),
 ]

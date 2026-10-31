@@ -20,6 +20,15 @@ import (
 const RoleHumanCPA = "HUMAN_CPA"
 
 // PackLockSigner identifies the principal attempting the seal.
+//
+// CONTRACT (binding on the P4/P5 enforcement wall): the Role MUST be
+// resolved server-side from the AUTHENTICATED principal — the way the
+// reference resolves it from its own PRINCIPALS table
+// (mcp_server.py:744-745) — never accepted from a client-supplied key or
+// role field. The decision here is deliberately pure over the (key, role)
+// pair; authenticating the caller and resolving the role is the wall's
+// job, and an unknown or non-CPA identity fails closed there before this
+// function ever runs.
 type PackLockSigner struct {
 	PrincipalKey string
 	Role         string
@@ -49,8 +58,17 @@ type PackLockResult struct {
 // the reference's order, first refusal wins. checks carries the pack's
 // consistency_checks (the five proofs and the two variances; the
 // net-profit-flows check is not part of the lock gate — the reference
-// never reads it here).
+// never reads it here). A nil checks reads as the reference's empty
+// proofs dict: every gate fails, the first refusal speaks.
+//
+// Status "LOCKED" is an internal discriminator for callers, not part of
+// the reference's wire contract — the reference's success answer is the
+// regenerated pack, whose bytes the golden fixtures pin (pack_*.json);
+// returning that pack is the P4 tool layer's composition.
 func EvaluatePackLock(checks *ConsistencyCheckReport, signer PackLockSigner, entityCode, period string) *PackLockResult {
+	if checks == nil {
+		checks = &ConsistencyCheckReport{}
+	}
 	if signer.Role != RoleHumanCPA {
 		return &PackLockResult{Status: "ERROR",
 			Reason: fmt.Sprintf("UNAUTHORIZED_SIGNER: Principal '%s' is not an authorized HUMAN_CPA.", signer.PrincipalKey)}
