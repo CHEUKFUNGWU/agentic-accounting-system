@@ -380,9 +380,13 @@ func DeriveFigures(rows []ledger.TrialBalanceReportRow) (*WindowFigures, error) 
 	if f.CapitalOrDrawingsDelta, err = q4(f.OpeningEquityAndCapital.Sub(f.OpeningEq)); err != nil {
 		return nil, err
 	}
-	if f.DirLoanCashImpact, err = q4(f.DirLoanNet.Sub(f.OpeningDirLoan).Neg()); err != nil {
+	// The reference's dir_loan_cash_impact negates with unary minus (0 − x):
+	// a zero movement stays POSITIVE zero, never "-0.0000".
+	movement, err := q4(f.DirLoanNet.Sub(f.OpeningDirLoan))
+	if err != nil {
 		return nil, err
 	}
+	f.DirLoanCashImpact = negDisplay(movement)
 	return f, nil
 }
 
@@ -406,32 +410,41 @@ type IncomeStatementReport struct {
 	LineItems     []PLLineItem `json:"line_items"`
 }
 
+// marginPcts derives the two margin percentages the income statement and
+// the pack share: 28-significant-digit division, q4, then the half-even
+// one-decimal render — zero margins when revenue is not positive.
+func marginPcts(f *WindowFigures) (gm, nm string, err error) {
+	gross := zeroQ4
+	if f.TotalRevenue.Cmp(zeroNum) > 0 {
+		quotient, err := div28(f.GrossProfit, f.TotalRevenue)
+		if err != nil {
+			return "", "", err
+		}
+		if gross, err = q4(quotient.Mul(mustParse("100"))); err != nil {
+			return "", "", err
+		}
+	}
+	net := zeroQ4
+	if f.TotalRevenue.Cmp(zeroNum) > 0 {
+		quotient, err := div28(f.WindowNetProfit, f.TotalRevenue)
+		if err != nil {
+			return "", "", err
+		}
+		if net, err = q4(quotient.Mul(mustParse("100"))); err != nil {
+			return "", "", err
+		}
+	}
+	return formatPct1(gross), formatPct1(net), nil
+}
+
 // IncomeStatement ports section 2 over the window figures, including the
 // margin percentages (28-significant-digit division, then q4, then a
 // half-even one-decimal render).
 func IncomeStatement(f *WindowFigures, period, currency string) (*IncomeStatementReport, error) {
-	grossMargin := zeroQ4
-	if f.TotalRevenue.Cmp(zeroNum) > 0 {
-		quotient, err := div28(f.GrossProfit, f.TotalRevenue)
-		if err != nil {
-			return nil, err
-		}
-		if grossMargin, err = q4(quotient.Mul(mustParse("100"))); err != nil {
-			return nil, err
-		}
+	gm, nm, err := marginPcts(f)
+	if err != nil {
+		return nil, err
 	}
-	gm := formatPct1(grossMargin)
-	netMargin := zeroQ4
-	if f.TotalRevenue.Cmp(zeroNum) > 0 {
-		quotient, err := div28(f.WindowNetProfit, f.TotalRevenue)
-		if err != nil {
-			return nil, err
-		}
-		if netMargin, err = q4(quotient.Mul(mustParse("100"))); err != nil {
-			return nil, err
-		}
-	}
-	nm := formatPct1(netMargin)
 	items := []PLLineItem{
 		{Key: "REVENUE", StatementRef: "PL-10", Label: "Revenue / Turnover (主營業務收入)", Amount: f.TotalRevenue},
 		{Key: "COGS", StatementRef: "PL-20", Label: "Less: Direct Cloud & API Cost of Sales (營業成本)", Amount: negDisplay(f.TotalCOGS)},

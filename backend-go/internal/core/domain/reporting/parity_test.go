@@ -49,6 +49,14 @@ func reportingReplay(input json.RawMessage) (any, error) {
 		Jurisdiction    string `json:"jurisdiction"`
 		EntityStructure string `json:"entity_structure"`
 
+		// Pack fields (gen_pack.py's "pack" op).
+		EntityCode         string      `json:"entity_code"`
+		LegalName          string      `json:"legal_name"`
+		AccountingStandard string      `json:"accounting_standard"`
+		ReportingStatus    string      `json:"reporting_status"`
+		PersonalSplits     []PackSplit `json:"personal_splits"`
+		CustomAJEs         []CustomAJE `json:"custom_ajes"`
+
 		Rows []ledger.TrialBalanceReportRow `json:"rows"`
 
 		Chart []ledger.Account `json:"chart"`
@@ -113,6 +121,57 @@ func reportingReplay(input json.RawMessage) (any, error) {
 			return nil, classify(err)
 		}
 		return out, nil
+	case "pack":
+		structure, err := ParseLegalStructure(in.EntityStructure)
+		if err != nil {
+			return nil, classify(err)
+		}
+		out, err := GeneratePack(PackInput{
+			EntityCode:      in.EntityCode,
+			LegalName:       in.LegalName,
+			Structure:       structure,
+			Jurisdiction:    in.Jurisdiction,
+			Standard:        in.AccountingStandard,
+			Currency:        in.Currency,
+			Period:          in.Period,
+			ReportingStatus: in.ReportingStatus,
+			Rows:            in.Rows,
+			PersonalSplits:  in.PersonalSplits,
+			CustomAJEs:      in.CustomAJEs,
+		})
+		if err != nil {
+			return nil, classify(err)
+		}
+		return out, nil
+	case "lock":
+		var lockIn struct {
+			EntityCode string `json:"entity_code"`
+			Period     string `json:"period"`
+			Signer     struct {
+				PrincipalKey string `json:"principal_key"`
+				Role         string `json:"role"`
+				DisplayName  string `json:"display_name"`
+			} `json:"signer"`
+			Checks ConsistencyCheckReport `json:"checks"`
+		}
+		if err := json.Unmarshal(input, &lockIn); err != nil {
+			return nil, err
+		}
+		// The lock decision's wire contract mirrors the reference's: a
+		// refusal IS the {status: ERROR, reason} dict, a success the stamped
+		// effects — no Go error crosses the fixture boundary.
+		res := EvaluatePackLock(&lockIn.Checks, PackLockSigner{
+			PrincipalKey: lockIn.Signer.PrincipalKey,
+			Role:         lockIn.Signer.Role,
+			DisplayName:  lockIn.Signer.DisplayName,
+		}, lockIn.EntityCode, lockIn.Period)
+		if res.Status == "ERROR" {
+			return map[string]any{"status": res.Status, "reason": res.Reason}, nil
+		}
+		return map[string]any{
+			"reporting_status": res.ReportingStatus,
+			"event":            res.Event,
+		}, nil
 	default:
 		return nil, errors.New("reporting replay: unknown op " + in.Op)
 	}
