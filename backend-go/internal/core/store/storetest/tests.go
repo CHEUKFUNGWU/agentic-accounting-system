@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend-go/internal/core/domain/posting"
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend-go/internal/core/domain/voucher"
@@ -47,6 +48,20 @@ func testMigrationsFreshDB(t *testing.T, newStore func(t *testing.T) store.Store
 	docs, err := st.Documents(ctx, store.DocumentsQuery{EntityCode: "E1"})
 	if err != nil || docs == nil {
 		t.Fatalf("documents query probe = %v", err)
+	}
+	excs, err := st.ListExceptions(ctx, store.ExceptionsQuery{EntityCode: "E1"})
+	if err != nil || excs == nil {
+		t.Fatalf("exceptions_log probe = %v", err)
+	}
+	tb, err := st.TrialBalance(ctx, "E1")
+	if err != nil || tb == nil {
+		t.Fatalf("trial_balance_accounts probe = %v", err)
+	}
+	if _, err := st.ResolveApiCredential(ctx, "aas1.nothing"); store.KindOf(err) != "CREDENTIAL_NOT_FOUND" {
+		t.Fatalf("api_credentials probe = %v, want CREDENTIAL_NOT_FOUND", err)
+	}
+	if _, err := st.PrincipalByPrincipalID(ctx, "no-such-principal"); store.KindOf(err) != "PRINCIPAL_NOT_FOUND" {
+		t.Fatalf("principals probe = %v, want PRINCIPAL_NOT_FOUND", err)
 	}
 }
 
@@ -1049,3 +1064,172 @@ func sha256Hex(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
+
+// testExceptions exercises the exceptions_log human queue (the P4 tools'
+// raise/list/resolve): the record persists with its OPEN status, filters
+// and newest-first ordering match get_exceptions, and resolve closes a row
+// with the resolver's identity and note while an unknown ID reports
+// found=false — the reference's resolve_exception bool.
+func testExceptions(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, _ := open(t, newStore)
+
+	journal := "JV-EXC-1"
+	first, err := st.RaiseException(ctx, store.RaiseExceptionCommand{
+		Record: store.Exception{
+			ExceptionID: "EXC-1", EntityCode: "E1", JournalID: &journal,
+			Subject: "无法判断的费用", Detail: "unknown vendor",
+			RaisedByPrincipalKey: "ap-clerk-01", RaisedByPosition: "AP_CLERK",
+		},
+		At: "2026-10-15T09:00:00Z",
+	})
+	if err != nil {
+		t.Fatalf("raise 1: %v", err)
+	}
+	if first.Status != "OPEN" || first.CreatedAt == "" {
+		t.Fatalf("raise 1 record = %+v", first)
+	}
+	if _, err := st.RaiseException(ctx, store.RaiseExceptionCommand{
+		Record: store.Exception{
+			ExceptionID: "EXC-2", EntityCode: "E1", Subject: "第二件",
+			RaisedByPrincipalKey: "cashier-01", RaisedByPosition: "CASHIER",
+		},
+		At: "2026-10-16T09:00:00Z",
+	}); err != nil {
+		t.Fatalf("raise 2: %v", err)
+	}
+
+	all, err := st.ListExceptions(ctx, store.ExceptionsQuery{EntityCode: "E1"})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(all) != 2 || all[0].ExceptionID != "EXC-2" || all[1].ExceptionID != "EXC-1" {
+		t.Fatalf("list order = %+v, want newest first", all)
+	}
+
+	openList, err := st.ListExceptions(ctx, store.ExceptionsQuery{EntityCode: "E1", Status: "OPEN"})
+	if err != nil || len(openList) != 2 {
+		t.Fatalf("open filter = %v (%d)", err, len(openList))
+	}
+
+	other, err := st.ListExceptions(ctx, store.ExceptionsQuery{EntityCode: "E2"})
+	if err != nil || len(other) != 0 {
+		t.Fatalf("other-entity filter = %v (%d)", err, len(other))
+	}
+
+	resolved, found, err := st.ResolveException(ctx, store.ResolveExceptionCommand{
+		ExceptionID: "EXC-1", ResolvedByPrincipalKey: "finance-manager-01",
+		Note: "已人工复核并更正科目", At: "2026-10-17T10:00:00Z",
+	})
+	if err != nil || !found {
+		t.Fatalf("resolve = %v, found=%v", err, found)
+	}
+	if resolved.Status != "RESOLVED" || resolved.ResolvedByPrincipalKey == nil ||
+		*resolved.ResolvedByPrincipalKey != "finance-manager-01" ||
+		resolved.ResolutionNote == nil || resolved.ResolvedAt == nil {
+		t.Fatalf("resolved record = %+v", resolved)
+	}
+
+	after, err := st.ListExceptions(ctx, store.ExceptionsQuery{EntityCode: "E1", Status: "OPEN"})
+	if err != nil || len(after) != 1 || after[0].ExceptionID != "EXC-2" {
+		t.Fatalf("open filter after resolve = %v (%+v)", err, after)
+	}
+
+	// An unknown ID resolves to found=false, exactly the reference's bool.
+	if _, found, err := st.ResolveException(ctx, store.ResolveExceptionCommand{
+		ExceptionID: "EXC-GONE", ResolvedByPrincipalKey: "x", Note: "n",
+		At: SuiteAt,
+	}); err != nil || found {
+		t.Fatalf("unknown resolve = %v, found=%v", err, found)
+	}
+}
+
+// testAuthLookups exercises the read-only auth surface the credential wall
+// resolves: token-hash lookup returns the ROW as stored (revoked/expired
+// rows included — the refusal is policy, never SQL), touch records
+// last_used_at, and the principal row carries the exact-decimal threshold
+// strings (migration 0008's DEVIATION).
+func testAuthLookups(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, hooks := open(t, newStore)
+
+	agent := store.Principal{
+		PrincipalID: "eeeeeeee-eeee-eeee-eeee-eeeeeeee0003", PrincipalKey: "ap-clerk-01",
+		DisplayName: "AP Clerk Bot", PositionID: "AP_CLERK", IsHuman: false,
+		Status: "ACTIVE", MaxAutoApproveFuncAmount: "0.0000",
+		MinConfidenceThreshold: "0.9500", CreatedAt: 1700000000,
+	}
+	if err := hooks.SeedPrincipal(ctx, agent); err != nil {
+		t.Fatalf("seed principal: %v", err)
+	}
+	human := store.Principal{
+		PrincipalID: "ffffffff-ffff-ffff-ffff-ffffffff0001", PrincipalKey: "founder-director-01",
+		DisplayName: "Founder / Director (human)", PositionID: "FOUNDER_DIRECTOR",
+		IsHuman: true, Status: "ACTIVE", MaxAutoApproveFuncAmount: "0.0000",
+		MinConfidenceThreshold: "0.0000", CreatedAt: 1700000001,
+	}
+	if err := hooks.SeedPrincipal(ctx, human); err != nil {
+		t.Fatalf("seed human principal: %v", err)
+	}
+
+	token := "aas1." + "suite-token-value"
+	if err := hooks.SeedApiCredential(ctx, store.ApiCredential{
+		CredentialID: "cred-1", PrincipalID: agent.PrincipalID,
+		TokenPrefix: "aas1.suite", TokenHash: store.TokenDigest(token),
+		IssuedAt: 1700000100, ExpiresAt: 1800000000,
+	}, store.TokenDigest(token)); err != nil {
+		t.Fatalf("seed credential: %v", err)
+	}
+	// An expired credential is still returned: expiry is the policy's
+	// refusal, never a WHERE clause (the wall's fail-closed is testable).
+	if err := hooks.SeedApiCredential(ctx, store.ApiCredential{
+		CredentialID: "cred-2", PrincipalID: agent.PrincipalID,
+		TokenPrefix: "aas1.old", TokenHash: store.TokenDigest("aas1.expired"),
+		IssuedAt: 1600000000, ExpiresAt: 1650000000, RevokedAt: intPtr(1640000000),
+	}, store.TokenDigest("aas1.expired")); err != nil {
+		t.Fatalf("seed expired credential: %v", err)
+	}
+
+	got, err := st.ResolveApiCredential(ctx, token)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if got.CredentialID != "cred-1" || got.PrincipalID != agent.PrincipalID ||
+		got.TokenHash != store.TokenDigest(token) || got.RevokedAt != nil || got.LastUsedAt != nil {
+		t.Fatalf("resolved credential = %+v", got)
+	}
+	expired, err := st.ResolveApiCredential(ctx, "aas1.expired")
+	if err != nil || expired.RevokedAt == nil || expired.ExpiresAt != 1650000000 {
+		t.Fatalf("expired row = %+v (err %v) — the store must return rows as stored, policy refuses", expired, err)
+	}
+	if _, err := st.ResolveApiCredential(ctx, "aas1.unknown-token"); store.KindOf(err) != "CREDENTIAL_NOT_FOUND" {
+		t.Fatalf("unknown token = %v, want CREDENTIAL_NOT_FOUND", err)
+	}
+
+	if err := st.TouchApiCredential(ctx, "cred-1", "2026-10-15T08:00:00Z"); err != nil {
+		t.Fatalf("touch: %v", err)
+	}
+	touched, err := st.ResolveApiCredential(ctx, token)
+	wantUnix, _ := time.Parse(time.RFC3339, "2026-10-15T08:00:00Z")
+	if err != nil || touched.LastUsedAt == nil || *touched.LastUsedAt != wantUnix.Unix() {
+		t.Fatalf("touched = %+v (err %v), want last_used_at %d", touched, err, wantUnix.Unix())
+	}
+
+	p, err := st.PrincipalByPrincipalID(ctx, agent.PrincipalID)
+	if err != nil {
+		t.Fatalf("principal: %v", err)
+	}
+	if p.PrincipalKey != "ap-clerk-01" || p.IsHuman || p.Status != "ACTIVE" ||
+		p.MaxAutoApproveFuncAmount != "0.0000" || p.MinConfidenceThreshold != "0.9500" {
+		t.Fatalf("principal row = %+v", p)
+	}
+	h, err := st.PrincipalByPrincipalID(ctx, human.PrincipalID)
+	if err != nil || !h.IsHuman {
+		t.Fatalf("human principal = %+v (err %v)", h, err)
+	}
+	if _, err := st.PrincipalByPrincipalID(ctx, "missing"); store.KindOf(err) != "PRINCIPAL_NOT_FOUND" {
+		t.Fatalf("missing principal = %v, want PRINCIPAL_NOT_FOUND", err)
+	}
+}
+
+func intPtr(v int64) *int64 { return &v }

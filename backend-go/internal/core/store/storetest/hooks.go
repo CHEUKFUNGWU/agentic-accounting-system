@@ -20,6 +20,11 @@
 //     simulating an attacker with raw disk access. Agents and callers never
 //     get this path; only the test does, which is exactly the threat the
 //     chain verification must catch.
+//   - SeedPrincipal / SeedApiCredential: bootstrap auth rows the interface
+//     has no create command for (identity provisioning is the P5 admin
+//     CLI's work, not a store command); the P4 wall reads them through
+//     ResolveApiCredential/PrincipalByPrincipalID and the suite exercises
+//     that surface with controlled rows.
 package storetest
 
 import (
@@ -38,6 +43,8 @@ type SuiteHooks interface {
 	SeedLockedPeriod(ctx context.Context, entityCode, periodCode string) error
 	EvidenceRoot() string
 	TamperChain(ctx context.Context) error
+	SeedPrincipal(ctx context.Context, p store.Principal) error
+	SeedApiCredential(ctx context.Context, c store.ApiCredential, tokenHash string) error
 }
 
 // RunSuite runs every behavioral assertion against one adapter. newStore
@@ -58,6 +65,8 @@ func RunSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 	t.Run("DuplicateEconomicsDetected", func(t *testing.T) { testDuplicateEconomics(t, newStore) })
 	t.Run("ReceiptsIdempotent", func(t *testing.T) { testReceipts(t, newStore) })
 	t.Run("AuditAppendQuery", func(t *testing.T) { testAudit(t, newStore) })
+	t.Run("ExceptionsQueue", func(t *testing.T) { testExceptions(t, newStore) })
+	t.Run("AuthLookups", func(t *testing.T) { testAuthLookups(t, newStore) })
 	t.Run("BackupRestoreRoundTrip", func(t *testing.T) { testBackupRestore(t, newStore) })
 }
 

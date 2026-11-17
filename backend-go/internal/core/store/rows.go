@@ -243,6 +243,109 @@ func ScanReceipt(scan func(dest ...any) error, renderTS func(string) (string, er
 	return r, nil
 }
 
+// ExceptionColumns is the exceptions_log read list (created_at/resolved_at
+// cast to text by the adapter).
+var ExceptionColumns = []string{
+	"exception_id", "entity_code", "journal_id", "subject", "detail",
+	"raised_by_principal_key", "raised_by_position", "status",
+	"resolved_by_principal_key", "resolution_note", "created_at", "resolved_at",
+}
+
+// ScanException scans one exceptions_log row into the wire form.
+func ScanException(scan func(dest ...any) error, renderTS func(string) (string, error)) (Exception, error) {
+	var e Exception
+	var journalID, resolvedBy, note sql.NullString
+	var createdAt, resolvedAt sql.NullString
+	if err := scan(&e.ExceptionID, &e.EntityCode, &journalID, &e.Subject, &e.Detail,
+		&e.RaisedByPrincipalKey, &e.RaisedByPosition, &e.Status, &resolvedBy, &note,
+		&createdAt, &resolvedAt); err != nil {
+		return Exception{}, err
+	}
+	if journalID.Valid {
+		e.JournalID = &journalID.String
+	}
+	if resolvedBy.Valid {
+		e.ResolvedByPrincipalKey = &resolvedBy.String
+	}
+	if note.Valid {
+		e.ResolutionNote = &note.String
+	}
+	if createdAt.Valid {
+		iso, err := renderTS(createdAt.String)
+		if err != nil {
+			return Exception{}, err
+		}
+		e.CreatedAt = iso
+	}
+	if resolvedAt.Valid {
+		iso, err := renderTS(resolvedAt.String)
+		if err != nil {
+			return Exception{}, err
+		}
+		e.ResolvedAt = &iso
+	}
+	return e, nil
+}
+
+// TrialBalanceColumns is the trial_balance_accounts read list (money as the
+// stored strings; the legacy table has no timestamps the surface reads).
+var TrialBalanceColumns = []string{
+	"account_code", "account_name", "account_type", "fs_category",
+	"statement_ref", "cash_flow_activity", "opening_balance",
+	"period_op_debit", "period_op_credit", "adjustment_debit", "adjustment_credit",
+}
+
+// ScanTrialBalance scans one trial_balance_accounts row.
+func ScanTrialBalance(scan func(dest ...any) error) (TrialBalanceRow, error) {
+	var r TrialBalanceRow
+	if err := scan(&r.AccountCode, &r.AccountName, &r.AccountType, &r.FSCategory,
+		&r.StatementRef, &r.CashFlowActivity, &r.OpeningBalance,
+		&r.PeriodOpDebit, &r.PeriodOpCredit, &r.AdjustmentDebit, &r.AdjustmentCredit); err != nil {
+		return TrialBalanceRow{}, err
+	}
+	return r, nil
+}
+
+// ScanApiCredential scans one api_credentials row (unix-second stamps; the
+// adapter casts nothing — Integer columns scan directly).
+func ScanApiCredential(scan func(dest ...any) error) (ApiCredential, error) {
+	var c ApiCredential
+	var lastUsed, revoked sql.NullInt64
+	if err := scan(&c.CredentialID, &c.PrincipalID, &c.TokenPrefix, &c.TokenHash,
+		&c.IssuedAt, &c.ExpiresAt, &lastUsed, &revoked); err != nil {
+		return ApiCredential{}, err
+	}
+	if lastUsed.Valid {
+		v := lastUsed.Int64
+		c.LastUsedAt = &v
+	}
+	if revoked.Valid {
+		v := revoked.Int64
+		c.RevokedAt = &v
+	}
+	return c, nil
+}
+
+// PrincipalColumns is the principals read list.
+var PrincipalColumns = []string{
+	"principal_id", "principal_key", "display_name", "position_id", "is_human",
+	"status", "max_auto_approve_func_amount", "min_confidence_threshold", "created_at",
+}
+
+// ScanPrincipal scans one principals row (the boolean arrives as the
+// adapter's int cast; the thresholds are the stored exact decimal strings).
+func ScanPrincipal(scan func(dest ...any) error) (Principal, error) {
+	var p Principal
+	var isHuman sql.NullInt64
+	if err := scan(&p.PrincipalID, &p.PrincipalKey, &p.DisplayName, &p.PositionID,
+		&isHuman, &p.Status, &p.MaxAutoApproveFuncAmount, &p.MinConfidenceThreshold,
+		&p.CreatedAt); err != nil {
+		return Principal{}, err
+	}
+	p.IsHuman = isHuman.Int64 != 0
+	return p, nil
+}
+
 // ParseHashLines decodes a lines_json value into the pure rule's line shape:
 // a key present with a value keeps it (even empty), absent or null stays
 // nil — exactly the reference's l.get(key, default) reads. Both adapters

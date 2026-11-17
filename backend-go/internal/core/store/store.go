@@ -121,6 +121,14 @@ type Store interface {
 	// Evidence — atomic claim + duplicate economic-event detection (BL-05).
 	ClaimDocument(ctx context.Context, cmd ClaimDocumentCommand) (ClaimResult, error)
 	ClaimDocumentForVoucher(ctx context.Context, cmd ClaimDocumentForVoucherCommand) (ConversionResult, error)
+	// ClaimDocumentForProposal is the MCP propose path's store half (P4):
+	// require_unused + insert-draft + link-source in ONE transaction for a
+	// fully-validated proposal draft. The draft carries its proposal_json
+	// (whose document_sha256 is the source-provenance bind) and its
+	// evidence record; the store refuses an exact source that already has
+	// a journal (DOCUMENT_ALREADY_USED) and marks the canonical document
+	// POSTED when one exists.
+	ClaimDocumentForProposal(ctx context.Context, cmd ClaimDocumentForProposalCommand) (ConversionResult, error)
 	Documents(ctx context.Context, q DocumentsQuery) ([]Document, error)
 	Document(ctx context.Context, documentID string) (Document, error)
 	VoidDocument(ctx context.Context, cmd VoidDocumentCommand) (Document, error)
@@ -134,6 +142,31 @@ type Store interface {
 	// Audit — append-only tool-call trail (mcp_audit_logs).
 	AppendAudit(ctx context.Context, rec AuditRecord) error
 	AuditLogs(ctx context.Context, q AuditQuery) ([]AuditRecord, error)
+
+	// Exceptions — the human queue the MCP tools file (exceptions_log; the
+	// reference's repo.save_exception/get_exceptions/resolve_exception).
+	// ResolveException returns found=false for an unknown ID (the
+	// reference's resolve_exception bool) and never reopens a resolved one.
+	RaiseException(ctx context.Context, cmd RaiseExceptionCommand) (Exception, error)
+	ListExceptions(ctx context.Context, q ExceptionsQuery) ([]Exception, error)
+	ResolveException(ctx context.Context, cmd ResolveExceptionCommand) (Exception, bool, error)
+
+	// TrialBalance reads the legacy trial_balance_accounts rows the frozen
+	// MCP surface serves (list_accounts derives its account dicts from
+	// them; get_account_ledger takes an account's seeded opening; the
+	// create_voucher COA check validates against them). Money crosses as
+	// the stored strings.
+	TrialBalance(ctx context.Context, entityCode string) ([]TrialBalanceRow, error)
+
+	// Auth surface — read-only rows for the credential wall (P4). The store
+	// resolves a token's row by its sha256 and returns principal rows as
+	// stored: expiry, revocation, status and the human-refusal are POLICY
+	// and live in internal/mcproles, never in SQL. TouchApiCredential
+	// records last_used_at after the policy accepts (the reference's
+	// resolve_api_key commit); a policy refusal must not touch the row.
+	ResolveApiCredential(ctx context.Context, token string) (ApiCredential, error)
+	TouchApiCredential(ctx context.Context, credentialID string, at string) error
+	PrincipalByPrincipalID(ctx context.Context, principalID string) (Principal, error)
 
 	// Chain — verification over the journal_entries chain fields via the
 	// pure positions.VerifyHashChain rule.
@@ -423,6 +456,25 @@ type ConversionResult struct {
 type VoidDocumentCommand struct {
 	DocumentID string
 	Reason     string
+}
+
+// ClaimDocumentForProposalCommand is the propose tool's one-transaction
+// input: the entity-scoped exact source (its sha256), and the proposal
+// draft the tool fully validated upstream (scope policy, line structure,
+// balance, evidence record, proposal_json). The store locks the entity,
+// runs the source registry's require_unused, inserts the draft and links
+// the source — the reference's require_unused + _create_voucher(insert
+// path) + link_source inside one entity_transaction.
+type ClaimDocumentForProposalCommand struct {
+	EntityCode string
+	// SourceSHA256 is the verified document digest (the document_sources
+	// key; the tool proved the uploaded bytes hash to it).
+	SourceSHA256 string
+	// Draft is the complete draft journal dict (validated upstream).
+	Draft voucher.Snapshot
+	// At is the command's timestamp (ISO) for the draft's created_at and
+	// the document's posted_at. The store has no clock.
+	At string
 }
 
 // ---------------------------------------------------------------------------

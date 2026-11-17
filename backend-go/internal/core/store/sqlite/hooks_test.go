@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend-go/internal/core/store"
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend-go/internal/core/store/storetest"
 )
 
@@ -68,6 +69,37 @@ func (s *Store) TamperChain(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, `UPDATE journal_entries
 		SET total_debit = '101.0000' WHERE entry_hash IS NOT NULL`); err != nil {
 		return fmt.Errorf("sqlite: tamper: %w", err)
+	}
+	return nil
+}
+
+// SeedPrincipal inserts one principals row (the auth tables' bootstrap; the
+// 0008 shapes, booleans as ints).
+func (s *Store) SeedPrincipal(ctx context.Context, p store.Principal) error {
+	human := 0
+	if p.IsHuman {
+		human = 1
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO principals (principal_id,
+		principal_key, display_name, position_id, is_human, status,
+		max_auto_approve_func_amount, min_confidence_threshold, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.PrincipalID, p.PrincipalKey, p.DisplayName, p.PositionID, human,
+		p.Status, p.MaxAutoApproveFuncAmount, p.MinConfidenceThreshold, p.CreatedAt); err != nil {
+		return fmt.Errorf("sqlite: seed principal: %w", err)
+	}
+	return nil
+}
+
+// SeedApiCredential inserts one api_credentials row under its already
+// hashed token.
+func (s *Store) SeedApiCredential(ctx context.Context, c store.ApiCredential, tokenHash string) error {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO api_credentials (credential_id,
+		principal_id, token_prefix, token_hash, issued_at, expires_at, last_used_at, revoked_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.CredentialID, c.PrincipalID, c.TokenPrefix, tokenHash, c.IssuedAt,
+		c.ExpiresAt, c.LastUsedAt, c.RevokedAt); err != nil {
+		return fmt.Errorf("sqlite: seed credential: %w", err)
 	}
 	return nil
 }

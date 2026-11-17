@@ -18,8 +18,8 @@ One shared history per dialect, in goose's dialect-directory convention:
 
 ```
 migrations/
-  sqlite3/   0001..0007, dialected for modernc.org/sqlite
-  postgres/  0001..0007, dialected for pgx/v5 (SERIAL, TIMESTAMP WITH TIME ZONE)
+  sqlite3/   0001..0008, dialected for modernc.org/sqlite
+  postgres/  0001..0008, dialected for pgx/v5 (SERIAL, TIMESTAMP WITH TIME ZONE)
   embed.go   //go:embed sqlite3 postgres + SQLiteFS()/PostgresFS() root helpers
 ```
 
@@ -42,6 +42,7 @@ provider, err := goose.NewProvider(goose.DialectSQLite3, db, sqlFS)
 | 0005 | `rewrite_reporting_status_values` | `CPA_SIGNED_LOCKED` → `REVIEWED_AND_LOCKED`, `READY_FOR_CPA` → `READY`. Down is a documented NO OP (lossy rewrite; reversing would fabricate pack history). |
 | 0006 | `journal_entries_additive_columns` | The `wanted` additive list: `revision` (NOT NULL DEFAULT 0) then the voucher fields, plus the three indexes a fresh `create_all` declares on them. On PostgreSQL `revision` uses `ADD COLUMN IF NOT EXISTS`, mirroring the reference's only PG migration. |
 | 0007 | `command_receipts` | **NEW behaviour** (BL-28 idempotency receipts): no Python schema holds it, so it sits outside the 0001..0006 fixture-equality surface and is asserted separately. `receipt_key` PRIMARY KEY carries the insert-if-absent contract; no FK (a receipt must outlive its principal) and no CHECK tying the key to its parts (SQLite's `INSERT OR IGNORE` would turn a CHECK violation into false idempotency). |
+| 0008 | `auth_tables` | The six auth tables of `core/auth.py` (`principals`, `principal_secrets`, `api_credentials`, `auth_sessions`, `auth_events`, `auth_throttles`). The models live on the SHARED Base, so a real Python deployment's `init_db` creates them in the SAME database as the ledger — the committed parity fixture lacks them only because its generator never imported the auth module. Outside the fixture-equality surface, asserted separately (`assertAuthTables`). P4 reads `api_credentials` (sha256 `token_hash`, UNIQUE index) and `principals` for Bearer resolution; expiry/revocation checks are policy (mcproles), not SQL. |
 
 ### Reconciliation decisions
 
@@ -75,6 +76,14 @@ surface:
    bytes — fits (80 gives headroom over the exact 72). Owner ratification
    noted in the P2 evidence record. (An earlier draft of this note said 65;
    the measured constant is 72 in both codebases.)
+5. **The auth thresholds carry exact decimal strings, not NUMERIC (0008).**
+   `auth.py` declares `max_auto_approve_func_amount Numeric(18,4)` and
+   `min_confidence_threshold Numeric(5,4)`; on SQLite, NUMERIC affinity
+   stores such values as FLOATS — a latent imprecision sitting on an
+   approval-policy boundary. 0008 keeps both columns as TEXT (SQLite) /
+   VARCHAR(32) (PostgreSQL) carrying exact decimal strings ("0.0000",
+   "0.9000"), per ADR-0002 D4 (money-shaped values never cross a float).
+   `assertAuthTables` pins the round-trip.
 
 ### Fresh-path note
 
@@ -90,7 +99,7 @@ A Python-created ledger has no `goose_db_version` table. Recommended
 procedure for the store layer on first open:
 
 1. If the database has NO `entities` table, it is a fresh file — just run
-   `provider.Up` (applies 0001..0007).
+   `provider.Up` (applies 0001..0008).
 2. If `entities` exists but `goose_db_version` does not, the file predates
    goose. Determine its shape from the same checks `_ensure_columns` uses,
    then **stamp the matching version N as applied (per step 3) and run `Up`**
@@ -110,9 +119,10 @@ procedure for the store layer on first open:
    version 0 (goose's own baseline marker — it inserts `(0, 1)` when it
    creates the table, and the SQLite dialect's table-existence fallback
    probes that row) plus the six Python-parity versions as applied, then
-   `Up` — which applies exactly 0007, giving the adopted ledger the
-   command_receipts table the Go backend needs for BL-28 while leaving the
-   Python schema otherwise untouched:
+   `Up` — which applies exactly 0007 and 0008, giving the adopted ledger
+   the command_receipts table the Go backend needs for BL-28 and the auth
+   tables P4's credential wall reads, while leaving the Python schema
+   otherwise untouched:
 
    ```sql
    CREATE TABLE goose_db_version (
@@ -130,11 +140,18 @@ procedure for the store layer on first open:
 
    Do NOT stamp through 0007: a Python-created ledger has no receipts
    table, so stamping it as applied would silently break receipt
-   idempotency. Stamp to 0006 and let `Up` create the table.
+   idempotency. Stamp to 0006 and let `Up` create the new-behaviour tables.
+   (A ledger created by a real Python DEPLOYMENT — one whose process
+   imported `app.core.auth` — already has the six auth tables as plain
+   `create_all` output without any goose history. 0008 is therefore
+   written with `CREATE ... IF NOT EXISTS` on both dialects: stamp to 0006
+   as above and let `Up` stamp 0008, creating only what the deployment's
+   own `init_db` has not already created. The migration files are the
+   shape authority.)
 
    The tests demonstrate this on a copy of the real Python fixture: after
-   stamping, `Up` applies exactly 0007 and the Python surface of the schema
-   is untouched.
+   stamping, `Up` applies exactly 0007 and 0008 and the Python surface of
+   the schema is untouched.
 
 A database whose shape matches none of the checkpoints above cleanly (for
 example the very first 3901e59-era install without `block_index`/`posted_at`
@@ -145,13 +162,16 @@ on `journal_entries`) should be opened once with the frozen Python backend so
 
 `migrations_test.go` (SQLite, unconditional): fresh path applies 0001..0006
 and must equal the fixture schema (tables, columns, types, defaults, PK/FK,
-CHECK, indexes — order-insensitive); 0007 is covered by its own test (full Up
-ends at version 7 with the fixture surface intact and the receipts table
-present and unique-keyed); legacy path applies 0001 only, inserts
-pre-rename rows, then upgrades and asserts data survival, `revision = 0`, the
-status rewrite, the receipts table and final schema equality; direction
-sanity walks `DownTo(5)`→`Up` and a full `DownTo(0)`→`Up`; adoption stamps a
-fixture copy at version 6 and asserts `Up` applies exactly 0007.
+CHECK, indexes — order-insensitive; the new-behaviour tables 0007/0008 and
+their indexes are excluded); 0007 and 0008 are covered by their own test
+(full Up ends at version 8 with the fixture surface intact, the receipts
+table present and unique-keyed, and the six auth tables present with their
+unique identities and exact-decimal threshold round-trip); legacy path
+applies 0001 only, inserts pre-rename rows, then upgrades and asserts data
+survival, `revision = 0`, the status rewrite, the receipts and auth tables
+and final schema equality; direction sanity walks `DownTo(5)`→`Up` and a
+full `DownTo(0)`→`Up`; adoption stamps a fixture copy at version 6 and
+asserts `Up` applies exactly 0007 and 0008.
 `pg_test.go` mirrors the legacy upgrade on PostgreSQL, gated on
 `AAS_TEST_PG_DSN` like `internal/core/store/pgx/pgx_test.go` (skipped when
 unset; runs inside a dedicated temp schema and drops it afterwards).

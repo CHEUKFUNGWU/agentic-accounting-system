@@ -830,7 +830,11 @@ func SQLiteTS(iso string) (string, error) {
 }
 
 // SQLiteToISO renders a stored SQLite timestamp in Python's isoformat form
-// (T separator, microseconds only when nonzero).
+// (T separator, microseconds only when nonzero). NAIVE — SQLAlchemy's
+// SQLite DATETIME round-trip drops the offset, so the reference's
+// .isoformat() wire form on a SQLite ledger carries no zone suffix (the P4
+// golden fixtures pin it); the PostgreSQL dialect keeps "+00:00" (PGToISO),
+// where timestamptz round-trips tz-aware.
 func SQLiteToISO(stored string) (string, error) {
 	t, err := time.Parse("2006-01-02 15:04:05.999999", stored)
 	if err != nil {
@@ -842,7 +846,11 @@ func SQLiteToISO(stored string) (string, error) {
 		}
 		t = t2
 	}
-	return pyISOFormat(t), nil
+	base := t.Format("2006-01-02T15:04:05")
+	if t.Nanosecond() != 0 {
+		base += fmt.Sprintf(".%06d", t.Nanosecond()/1000)
+	}
+	return base, nil
 }
 
 // pyISOFormat renders t in Python datetime.isoformat form for a UTC

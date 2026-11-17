@@ -91,8 +91,8 @@ func TestPostgresMigrationsLegacyUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetDBVersion: %v", err)
 	}
-	if version != receiptsVersion {
-		t.Fatalf("goose at version %d, want %d", version, receiptsVersion)
+	if version != finalGoVersion {
+		t.Fatalf("goose at version %d, want %d", version, finalGoVersion)
 	}
 
 	assertPGFinalShape(t, db, schema)
@@ -129,13 +129,15 @@ func TestPostgresMigrationsLegacyUpgrade(t *testing.T) {
 		t.Errorf("trial balance row = (%q, %q), want (\"BS\", \"12.5000\")", statementRef, ajeDebit)
 	}
 
-	// Direction sanity: stepping down from receiptsVersion removes 0007 and
-	// 0006; re-up restores both.
+	// Direction sanity: stepping down past the new-behaviour migrations and
+	// 0006 removes them; re-up restores everything.
 	if _, err := p.DownTo(ctx, finalVersion-1); err != nil {
 		t.Fatalf("DownTo(%d): %v", finalVersion-1, err)
 	}
-	if tableExistsPG(t, db, schema, "command_receipts") {
-		t.Error("command_receipts still present after downgrading past 0007")
+	for _, name := range []string{"command_receipts", "principals", "api_credentials"} {
+		if tableExistsPG(t, db, schema, name) {
+			t.Errorf("%s still present after downgrading past the new-behaviour migrations", name)
+		}
 	}
 	if columnExistsPG(t, db, "journal_entries", "revision") {
 		t.Error("journal_entries.revision still present after downgrading past 0006")
@@ -246,6 +248,10 @@ func assertPGFinalShape(t *testing.T, db *sql.DB, schema string) {
 		"journal_entries", "documents", "chart_of_accounts", "fiscal_periods",
 		"counterparties", "tax_codes", "document_sources", "journal_lines",
 		"command_receipts",
+		// 0008 auth tables (core/auth.py on the SHARED Base; P4's credential
+		// wall reads principals and api_credentials).
+		"principals", "principal_secrets", "api_credentials", "auth_sessions",
+		"auth_events", "auth_throttles",
 	}
 	for _, table := range wantTables {
 		if !tableExistsPG(t, db, schema, table) {
@@ -297,6 +303,21 @@ func assertPGFinalShape(t *testing.T, db *sql.DB, schema string) {
 		{"command_receipts", "command_id", "character varying", 64, "NO", false, ""},
 		{"command_receipts", "outcome_json", "text", 0, "NO", false, ""},
 		{"command_receipts", "created_at", "timestamp with time zone", 0, "NO", false, ""},
+		// 0008 auth tables: the columns the store and credential wall read,
+		// with the exact-decimal VARCHAR thresholds (README reconciliation
+		// note 5).
+		{"principals", "principal_id", "character varying", 36, "NO", false, ""},
+		{"principals", "principal_key", "character varying", 80, "NO", false, ""},
+		{"principals", "is_human", "boolean", 0, "NO", false, ""},
+		{"principals", "max_auto_approve_func_amount", "character varying", 32, "NO", false, ""},
+		{"principals", "min_confidence_threshold", "character varying", 32, "NO", false, ""},
+		{"principals", "created_at", "integer", 0, "NO", false, ""},
+		{"api_credentials", "credential_id", "character varying", 36, "NO", false, ""},
+		{"api_credentials", "token_hash", "character varying", 64, "NO", false, ""},
+		{"api_credentials", "last_used_at", "integer", 0, "YES", false, ""},
+		{"api_credentials", "revoked_at", "integer", 0, "YES", false, ""},
+		{"auth_events", "occurred_at", "integer", 0, "NO", false, ""},
+		{"auth_throttles", "bucket", "character varying", 64, "NO", false, ""},
 	}
 	for _, want := range wantColumns {
 		gotType, gotMax, gotNullable, gotDefault := columnInfoPG(t, db, schema, want.table, want.column)
@@ -329,6 +350,7 @@ func assertPGFinalShape(t *testing.T, db *sql.DB, schema string) {
 		"ix_trial_balance_accounts_entity_code", "ix_trial_balance_accounts_account_code",
 		"ix_journal_entries_voucher_no", "ix_journal_entries_period",
 		"ix_journal_entries_entry_layer", "ix_journal_entries_posted_at",
+		"ix_api_credentials_principal_id", "ix_api_credentials_token_hash",
 	} {
 		if !indexes[name] {
 			t.Errorf("index %s missing after migrations", name)

@@ -25,16 +25,27 @@ const (
 	// finalVersion is the last migration that reproduces the Python fixture
 	// schema: 0001..0006 mirror create_all + _ensure_columns exactly.
 	finalVersion = 6
-	// receiptsVersion (0007) adds command_receipts — BL-28 idempotency
-	// receipts are NEW behaviour with no Python counterpart, so the table
-	// sits deliberately outside the fixture-equality surface and is asserted
-	// separately (assertReceiptsTable).
-	receiptsVersion = 7
+	// finalGoVersion is the head of the goose set: 0007 adds command_receipts
+	// (BL-28 idempotency receipts) and 0008 adds the six auth tables of
+	// core/auth.py. Both are NEW behaviour relative to the fixture-equality
+	// surface — the parity fixture's generator never imported the auth
+	// module and never wrote receipts — so both tables sit deliberately
+	// outside the comparison and are asserted separately
+	// (assertReceiptsTable, assertAuthTables).
+	finalGoVersion = 8
 )
 
-// newBehaviourTable is the one migration-set table with no Python
-// counterpart; canonicalSchema excludes it from every fixture comparison.
-const newBehaviourTable = "command_receipts"
+// newBehaviourTables are the migration-set tables with no fixture
+// counterpart; canonicalSchema excludes them from every fixture comparison.
+var newBehaviourTables = map[string]bool{
+	"command_receipts":  true, // 0007 (BL-28)
+	"principals":        true, // 0008, core/auth.py on the SHARED Base
+	"principal_secrets": true, // 0008
+	"api_credentials":   true, // 0008
+	"auth_sessions":     true, // 0008
+	"auth_events":       true, // 0008
+	"auth_throttles":    true, // 0008
+}
 
 func fixturePath(t *testing.T) string {
 	t.Helper()
@@ -130,11 +141,17 @@ func canonicalSchema(t *testing.T, db *sql.DB) []string {
 		}
 		switch kind {
 		case "table":
-			if name == newBehaviourTable {
-				continue // 0007's NEW-behaviour table: asserted separately
+			if newBehaviourTables[name] {
+				continue // NEW-behaviour tables (0007 receipts, 0008 auth): asserted separately
 			}
 			out = append(out, canonicalTable(sqlText.String))
 		case "index":
+			// An index belongs to its table: skip the new-behaviour tables'
+			// indexes (0008's token_hash UNIQUE, principal/session/event
+			// indexes) together with the tables themselves.
+			if belongsToNewBehaviourTable(sqlText.String) {
+				continue
+			}
 			out = append(out, compactWhitespace(sqlText.String))
 		default:
 			t.Fatalf("unexpected sqlite_master type %q (%s)", kind, name)
@@ -145,6 +162,22 @@ func canonicalSchema(t *testing.T, db *sql.DB) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// belongsToNewBehaviourTable reports whether an index DDL's ON clause names
+// a new-behaviour table, so its indexes sit outside the fixture comparison
+// exactly as the tables do.
+func belongsToNewBehaviourTable(indexSQL string) bool {
+	open := strings.Index(strings.ToUpper(indexSQL), " ON ")
+	if open < 0 {
+		return false
+	}
+	rest := strings.TrimSpace(indexSQL[open+4:])
+	end := strings.IndexAny(rest, " (")
+	if end < 0 {
+		end = len(rest)
+	}
+	return newBehaviourTables[strings.Trim(rest[:end], `"[]`)]
 }
 
 // canonicalTable normalizes one CREATE TABLE statement.
@@ -302,6 +335,77 @@ func assertReceiptsTable(t *testing.T, db *sql.DB) {
 	}
 }
 
+// assertAuthTables checks the 0008 tables' shape against core/auth.py's
+// models: every column the store and the P4 credential wall read exists
+// (String(36) PKs, Integer timestamps, the sha256 String(64) token_hash
+// with its UNIQUE index), and the shapes refuse duplicate identities the
+// way the reference's unique constraints do.
+func assertAuthTables(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for table, cols := range map[string][]string{
+		"principals": {"principal_id", "principal_key", "display_name", "position_id",
+			"is_human", "status", "max_auto_approve_func_amount",
+			"min_confidence_threshold", "created_at"},
+		"principal_secrets": {"principal_id", "password_hash"},
+		"api_credentials": {"credential_id", "principal_id", "token_prefix", "token_hash",
+			"issued_at", "expires_at", "last_used_at", "revoked_at"},
+		"auth_sessions": {"session_id", "principal_id", "csrf_hash",
+			"created_at", "expires_at", "revoked_at"},
+		"auth_events": {"event_id", "occurred_at", "event", "principal_key",
+			"credential_id", "detail"},
+		"auth_throttles": {"bucket", "failures", "window_start", "locked_until"},
+	} {
+		if !tableExists(t, db, table) {
+			t.Errorf("%s missing after 0008", table)
+			continue
+		}
+		for _, col := range cols {
+			if !columnExists(t, db, table, col) {
+				t.Errorf("%s.%s missing", table, col)
+			}
+		}
+	}
+	// The UNIQUE index on api_credentials.token_hash is the credential
+	// lookup's identity: two credentials must never hash to one row.
+	seed := `INSERT INTO principals (principal_id, principal_key, display_name,
+		position_id, is_human, status, max_auto_approve_func_amount,
+		min_confidence_threshold, created_at)
+		VALUES ('p-1', 'cashier-01', 'Cashier Bot', 'CASHIER', 0, 'ACTIVE',
+		'0.0000', '0.9000', 1700000000)`
+	if _, err := db.Exec(seed); err != nil {
+		t.Fatalf("seed principal row: %v", err)
+	}
+	dupKey := `INSERT INTO principals (principal_id, principal_key, display_name,
+		position_id, is_human, status, max_auto_approve_func_amount,
+		min_confidence_threshold, created_at)
+		VALUES ('p-2', 'cashier-01', 'Second', 'CASHIER', 0, 'ACTIVE',
+		'0.0000', '0.9000', 1700000000)`
+	if _, err := db.Exec(dupKey); err == nil {
+		t.Error("duplicate principals.principal_key accepted; identity uniqueness must survive 0008")
+	}
+	if _, err := db.Exec(`INSERT INTO api_credentials (credential_id, principal_id,
+		token_prefix, token_hash, issued_at, expires_at)
+		VALUES ('c-1', 'p-1', 'aas1.abcd', 'aa67', 1700000000, 1800000000)`); err != nil {
+		t.Fatalf("seed credential row: %v", err)
+	}
+	dupHash := `INSERT INTO api_credentials (credential_id, principal_id,
+		token_prefix, token_hash, issued_at, expires_at)
+		VALUES ('c-2', 'p-1', 'aas1.abcd', 'aa67', 1700000000, 1800000000)`
+	if _, err := db.Exec(dupHash); err == nil {
+		t.Error("duplicate api_credentials.token_hash accepted; the UNIQUE index must survive 0008")
+	}
+	// Exact decimal strings round-trip through the threshold columns: the
+	// DEVIATION keeps money-shaped policy values out of float affinity.
+	var threshold string
+	if err := db.QueryRow(`SELECT min_confidence_threshold FROM principals
+		WHERE principal_id = 'p-1'`).Scan(&threshold); err != nil {
+		t.Fatalf("read threshold: %v", err)
+	}
+	if threshold != "0.9000" {
+		t.Errorf("min_confidence_threshold = %q, want exact decimal string %q", threshold, "0.9000")
+	}
+}
+
 // seedLegacyRows inserts 0001-shaped rows using the pre-rename vocabulary.
 func seedLegacyRows(t *testing.T, db *sql.DB) {
 	t.Helper()
@@ -397,16 +501,20 @@ func TestFreshMigrationsMatchFixture(t *testing.T) {
 		}
 	}
 	assertFinalSchemaMatchesFixture(t, db)
-	if tableExists(t, db, newBehaviourTable) {
-		t.Error("command_receipts exists at finalVersion; 0007 must not be part of the fixture-equality surface")
+	for name := range newBehaviourTables {
+		if tableExists(t, db, name) {
+			t.Errorf("%s exists at finalVersion; the new-behaviour migrations must not be part of the fixture-equality surface", name)
+		}
 	}
 }
 
-// TestCommandReceiptsMigration: 0007 sits on top of the Python-parity surface.
-// A full Up ends at receiptsVersion with the fixture schema intact underneath
-// and the receipts table (the BL-28 NEW behaviour) present and unique-keyed;
-// stepping back to finalVersion removes exactly that table again.
-func TestCommandReceiptsMigration(t *testing.T) {
+// TestNewBehaviourMigrations: 0007 and 0008 sit on top of the Python-parity
+// surface. A full Up ends at finalGoVersion with the fixture schema intact
+// underneath, the receipts table (the BL-28 NEW behaviour) present and
+// unique-keyed and the six auth tables (P4's credential wall) present with
+// their unique identities; stepping back to finalVersion removes exactly
+// those tables again.
+func TestNewBehaviourMigrations(t *testing.T) {
 	ctx := context.Background()
 	db := openSQLite(t, filepath.Join(t.TempDir(), "receipts.db"))
 	p := sqliteProvider(t, db)
@@ -418,22 +526,26 @@ func TestCommandReceiptsMigration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetDBVersion: %v", err)
 	}
-	if version != receiptsVersion {
-		t.Fatalf("goose at version %d, want %d", version, receiptsVersion)
+	if version != finalGoVersion {
+		t.Fatalf("goose at version %d, want %d", version, finalGoVersion)
 	}
 	assertFinalSchemaMatchesFixture(t, db)
 	assertReceiptsTable(t, db)
+	assertAuthTables(t, db)
 
 	if _, err := p.DownTo(ctx, finalVersion); err != nil {
 		t.Fatalf("DownTo(%d): %v", finalVersion, err)
 	}
-	if tableExists(t, db, newBehaviourTable) {
-		t.Error("command_receipts still exists after downgrading to finalVersion")
+	for name := range newBehaviourTables {
+		if tableExists(t, db, name) {
+			t.Errorf("%s still exists after downgrading to finalVersion", name)
+		}
 	}
 	if _, err := p.Up(ctx); err != nil {
 		t.Fatalf("re-Up: %v", err)
 	}
 	assertReceiptsTable(t, db)
+	assertAuthTables(t, db)
 }
 
 // TestLegacyUpgradePath: the P2 gate. A 0001-shaped (pre-rename) database with
@@ -460,12 +572,14 @@ func TestLegacyUpgradePath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetDBVersion: %v", err)
 	}
-	if version != receiptsVersion {
-		t.Fatalf("goose at version %d, want %d", version, receiptsVersion)
+	if version != finalGoVersion {
+		t.Fatalf("goose at version %d, want %d", version, finalGoVersion)
 	}
 	assertFinalSchemaMatchesFixture(t, db)
-	// The upgraded legacy database also gains the receipts table (0007).
+	// The upgraded legacy database also gains the receipts table (0007) and
+	// the auth tables (0008).
 	assertReceiptsTable(t, db)
+	assertAuthTables(t, db)
 
 	// The legacy table is gone under its old name.
 	if tableExists(t, db, "etb_accounts") {
@@ -565,12 +679,14 @@ func TestDownAndReUp(t *testing.T) {
 		t.Fatalf("Up: %v", err)
 	}
 
-	// Down one step from receiptsVersion: undo 0007 and 0006.
+	// Down past the new-behaviour migrations and 0006.
 	if _, err := p.DownTo(ctx, finalVersion-1); err != nil {
 		t.Fatalf("DownTo(%d): %v", finalVersion-1, err)
 	}
-	if tableExists(t, db, newBehaviourTable) {
-		t.Error("command_receipts still present after downgrading past 0007")
+	for name := range newBehaviourTables {
+		if tableExists(t, db, name) {
+			t.Errorf("%s still present after downgrading past the new-behaviour migrations", name)
+		}
 	}
 	if columnExists(t, db, "journal_entries", "revision") {
 		t.Error("journal_entries.revision still present after downgrading past 0006")
@@ -606,8 +722,9 @@ func TestDownAndReUp(t *testing.T) {
 // TestAdoptExistingPythonLedger: a Python-created ledger has no
 // goose_db_version. The documented adoption procedure (README, step 3)
 // stamps the Python history (0001..0006) as applied; Up must then apply
-// exactly 0007 — the command_receipts table the Go backend adds for BL-28 —
-// and leave the Python schema otherwise byte-for-byte untouched.
+// exactly 0007 and 0008 — the command_receipts table the Go backend adds
+// for BL-28 and the auth tables P4's credential wall reads — and leave the
+// Python schema otherwise byte-for-byte untouched.
 func TestAdoptExistingPythonLedger(t *testing.T) {
 	ctx := context.Background()
 	db := openSQLite(t, copyFixture(t))
@@ -643,20 +760,21 @@ func TestAdoptExistingPythonLedger(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Up after stamping: %v", err)
 	}
-	if len(results) != 1 {
-		t.Errorf("adoption applied %d migrations on a stamped-at-%d database, want 1 (0007 command_receipts)", len(results), finalVersion)
+	if len(results) != 2 {
+		t.Errorf("adoption applied %d migrations on a stamped-at-%d database, want 2 (0007 command_receipts, 0008 auth tables)", len(results), finalVersion)
 	}
 	version, err := p.GetDBVersion(ctx)
 	if err != nil {
 		t.Fatalf("GetDBVersion: %v", err)
 	}
-	if version != receiptsVersion {
-		t.Errorf("goose at version %d after adoption, want %d", version, receiptsVersion)
+	if version != finalGoVersion {
+		t.Errorf("goose at version %d after adoption, want %d", version, finalGoVersion)
 	}
 	assertReceiptsTable(t, db)
+	assertAuthTables(t, db)
 
-	// canonicalSchema excludes command_receipts, so this comparison is the
-	// Python surface: adoption must not have touched anything else.
+	// canonicalSchema excludes the new-behaviour tables, so this comparison
+	// is the Python surface: adoption must not have touched anything else.
 	after := canonicalSchema(t, db)
 	if strings.Join(after, "\n") != strings.Join(before, "\n") {
 		t.Errorf("adoption changed the ledger schema beyond adding command_receipts")

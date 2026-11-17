@@ -1,0 +1,1 @@
+{"arguments":{"account_code":"2110"},"is_error":true,"module":"mcp","position":"CASHIER","text":"Error executing tool get_account_ledger: ACCOUNT_OUT_OF_SCOPE: 2110 不在 出納 的負責範圍（1110）。","tool":"get_account_ledger"}

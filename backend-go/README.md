@@ -17,6 +17,7 @@ specified in the [work package design](../05-requirements/req-0035-backend-go-mi
 | Test both databases | `AAS_TEST_PG_DSN=postgres://localhost/aas_req0035_test?sslmode=disable go test ./...` |
 | Formatting check | `gofmt -l .` (must print nothing) |
 | Regenerate golden fixtures | `cd ../backend && uv run python ../backend-go/tools/gen_fixtures.py` |
+| Regenerate the P4 MCP surface fixtures | `cd ../backend && env -u DATABASE_URL uv run python ../backend-go/tools/gen_mcp_fixtures.py` |
 
 Standards: gofmt-clean, `go vet` clean, no new dependencies without a
 recorded reason. `shopspring/decimal` may be imported only inside
@@ -34,8 +35,11 @@ internal/
   core/domain/        pure accounting rules, no I/O (P1)
     voucher/ posting/ ledger/ positions/ workflow/ reporting/ localization/
   core/store/         the Store seam: interface + pgx and sqlite adapters (P2)
-  mcpserver/          MCP tool implementations (P4)
-  mcproles/           per-position servers, credential wall, audit (P4)
+  mcpserver/          MCP tool implementations: shared bodies over Store +
+                      pure domain, frozen tool metadata (P4, delivered)
+  mcproles/           per-position streamable-HTTP servers (go-sdk), the
+                      aas1. credential wall with argon2 verification, the
+                      exposure matrix and per-call audit (P4, delivered)
   api/                REST/SSE adapters (P5)
   orchestrator/       durable outbox + dispatcher (P5)
   fixture/            golden-fixture harness + divergence registry

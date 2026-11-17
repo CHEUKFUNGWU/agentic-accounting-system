@@ -776,3 +776,96 @@ func (s *Store) VoidDocument(ctx context.Context, cmd store.VoidDocumentCommand)
 	})
 	return result, err
 }
+
+// ClaimDocumentForProposal — require_unused + insert-draft + link-source
+// for the MCP propose path, one entity-locked transaction (BL-05). The
+// draft arrives fully validated (scope policy, structure, balance); the
+// store's job is the atomicity the reference's entity_transaction gave it.
+func (s *Store) ClaimDocumentForProposal(ctx context.Context, cmd store.ClaimDocumentForProposalCommand) (store.ConversionResult, error) {
+	var result store.ConversionResult
+	err := withWrite(ctx, s, func(tx *writeTx) error {
+		// document_sources.entity_transaction: the entity lock precedes
+		// every state read.
+		if err := lockEntity(tx, cmd.EntityCode); err != nil {
+			return err
+		}
+		digest, err := sourceHash(cmd.SourceSHA256)
+		if err != nil {
+			return err
+		}
+		source, err := registryTx(tx, cmd.EntityCode, digest)
+		if err != nil {
+			return err
+		}
+		// registry's flush: the adopted identity persists even when a later
+		// check refuses, exactly as the reference's session flush does.
+		if err := writeSource(tx, source); err != nil {
+			return err
+		}
+		if source.JournalID != nil {
+			return &store.Error{Kind: store.KindDocumentAlreadyUsed,
+				Message: "Exact source already has a journal."}
+		}
+		if source.DocumentID != nil {
+			canonical, ok, err := documentTx(tx, *source.DocumentID)
+			if err != nil {
+				return err
+			}
+			if ok {
+				if err := s.verifyEvidence(canonical.EntityCode, canonical.StoredName, digest, nil); err != nil {
+					return err
+				}
+				if canonical.Status != "NEW" {
+					return &store.Error{Kind: store.KindDocumentAlreadyUsed,
+						Message: "Canonical document is not NEW."}
+				}
+			}
+		}
+		doc, err := store.JournalDocFromSnapshot(cmd.Draft)
+		if err != nil {
+			return err
+		}
+		if err := insertJournal(tx, doc, cmd.At); err != nil {
+			return err
+		}
+		journalID, err := draftIDOf(cmd.Draft)
+		if err != nil {
+			return err
+		}
+		// link_source: the source binds to the draft, and a canonical
+		// document flips to POSTED with the link.
+		if _, err := tx.exec(`UPDATE document_sources SET journal_id = ?
+			WHERE entity_code = ? AND sha256 = ?`, journalID, cmd.EntityCode, digest); err != nil {
+			return fmt.Errorf("sqlite: source link: %w", err)
+		}
+		if source.DocumentID != nil {
+			postedAt, err := toTS(cmd.At)
+			if err != nil {
+				return fmt.Errorf("sqlite: posted_at: %w", err)
+			}
+			if _, err := tx.exec(`UPDATE documents SET status = 'POSTED',
+				journal_id = ?, posted_at = ? WHERE document_id = ?`,
+				journalID, postedAt, *source.DocumentID); err != nil {
+				return fmt.Errorf("sqlite: document link: %w", err)
+			}
+		}
+		result = store.ConversionResult{JournalID: journalID}
+		return nil
+	})
+	return result, err
+}
+
+// draftIDOf reads the draft's journal ID from its snapshot.
+func draftIDOf(entry voucher.Snapshot) (string, error) {
+	raw, ok := entry["journal_id"]
+	if !ok || len(raw) == 0 || string(raw) == "null" {
+		return "", &store.Error{Kind: store.KindVoucherCreateConflict,
+			Message: "Journal ID already exists or is invalid."}
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil || s == "" {
+		return "", &store.Error{Kind: store.KindVoucherCreateConflict,
+			Message: "Journal ID already exists or is invalid."}
+	}
+	return s, nil
+}
