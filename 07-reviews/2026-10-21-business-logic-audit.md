@@ -42,9 +42,9 @@ Every row is an Observed defect unless its qualification says otherwise. An unch
 
 ### Authority and evidence
 
-- [ ] **BL-06, high: inconsistent reviewer authority.** `backend/app/mcp_server.py:770–838`, `backend/app/core/positions.py:240–271`. REST permitted chief-accountant controller approval of a finance-manager voucher, contrary to MCP's required CPA review. Required: one reviewer authorization policy across entrances.
-- [ ] **BL-07, high: account-scoped data leakage.** `backend/app/mcp_roles.py:360–380`, `backend/app/main.py:238–241`. AP clerk read bank/equity voucher details and obtained a full reporting pack through an expense mutation despite reporting GET denial. Required: scoped projections on every response.
-- [ ] **BL-08, high: evidence ownership and active-evidence checks fail.** `backend/app/mcp_roles.py:630–652`, `backend/app/api_vouchers.py:556`, `backend/app/core/sod_guard.py:110`. AP clerk appended evidence to another preparer's bank/equity voucher. Detaching the only attachment left a truthy tombstone that allowed submission and posting. Required: ownership/scope checks and validation of active evidence at posting.
+- [x] **BL-06, high: inconsistent reviewer authority.** `backend/app/mcp_server.py:770–838`, `backend/app/core/positions.py:240–271`. REST permitted chief-accountant controller approval of a finance-manager voucher, contrary to MCP's required CPA review. Required: one reviewer authorization policy across entrances.
+- [x] **BL-07, high: account-scoped data leakage.** `backend/app/mcp_roles.py:360–380`, `backend/app/main.py:238–241`. AP clerk read bank/equity voucher details and obtained a full reporting pack through an expense mutation despite reporting GET denial. Required: scoped projections on every response.
+- [x] **BL-08, high: evidence ownership and active-evidence checks fail.** `backend/app/mcp_roles.py:630–652`, `backend/app/api_vouchers.py:556`, `backend/app/core/sod_guard.py:110`. AP clerk appended evidence to another preparer's bank/equity voucher. Detaching the only attachment left a truthy tombstone that allowed submission and posting. Required: ownership/scope checks and validation of active evidence at posting.
 
 ### Monolith accounting workflows
 
@@ -194,6 +194,17 @@ Same discipline as the P1 section: fixed test-first in `backend-go/`, not in the
 | BL-25 (reinforced) | the entity lock now also serializes BL-36 numbering; concurrent postings take blocks 1/2 with distinct numbers and the linear chain (store) | `ConcurrentPostingSerializes` | 0840c46 |
 
 Scope notes: BL-23's PostgreSQL half is the operator's `pg_dump` plus the evidence tree — the adapter returns `ErrBackupUnsupported` by design; BL-28's business duplicate controls for journal ingress (regional webhooks) have no caller before P5 and are mapped there; the duplicate-economics detection is detection-only and fail-open (two concurrent claims of *different* documents with identical economics can both report no duplicate) — the atomic claim itself is race-free.
+
+## REQ-0035 P4: enforcement-wall findings absorbed by the Go migration (2026-11-18)
+
+| Finding | Go fix (package) | Regression test | Commit |
+| --- | --- | --- | --- |
+| BL-06 | ONE reviewer-authorization policy: positions.MayReview/RequiredReviewer is the only authority code; no MCP tool accepts identity arguments; review/lock tools registered on NO surface (the decision path itself is P5's human REST flow — landing-point note in the P4 evidence record, owner ratification) | `TestO2gHumanOnlyToolsUnreachable`, `TestToolMatrixMatchesReference` | d153395 |
+| BL-07 | every MCP projection position-scoped: voucher list/get, account ledger, pack, agent activity gate on the position's visibility (the reference served every voucher to scoped clerks — a registered expected divergence whose fixture carries the reference's own defective response) | `TestBL07ScopedProjectionHidesOutOfScopeVouchers` | d153395 |
+| BL-08 | attach_evidence enforces account scope + content-addressed evidence; submit validates ACTIVE evidence (voucher_attachment, or the reversal_of record bound to the original's entry hash — the active-evidence tombstone class is refused) | `TestBL08AttachScopeGate`, `TestReversalDraftSubmits` | d153395 |
+| BL-31 | non-solo segregation at the wall: no agent surface admits a review decision; the pending-review queue reads the single P1 policy and excludes the preparer's own work; the solo-mode rule itself completes with the P5 decision path | `TestO2gHumanOnlyToolsUnreachable` + the P1 solo-mode suite | d153395 |
+
+Scope notes: BL-06/31's authorization DECISION path completes at P5 (the human REST entrance); P4's share is that no agent surface admits a review decision anywhere — recorded as the landing-point reading of ADR-0002 §3.1 for owner ratification.
 
 ## Required acceptance direction
 

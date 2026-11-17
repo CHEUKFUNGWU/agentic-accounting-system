@@ -603,7 +603,10 @@ func reverse_voucher(ctx context.Context, d *Dependencies, args map[string]json.
 	}
 
 	entityCode := snapString(snap, "entity_code")
-	accountingDate := d.now().Format("2006-01-02")
+	// The reference dates the reversal with LOCAL date.today()
+	// (mcp_roles.py:759), not UTC — a near-midnight reversal must land in
+	// the operator's calendar day.
+	accountingDate := d.now().Local().Format("2006-01-02")
 	period, err := periodOf(accountingDate)
 	if err != nil {
 		return nil, &ToolError{Message: ledgerMessage(err)}
