@@ -95,7 +95,8 @@ rule for rule). Volatile values are replaced by placeholder strings:
       "<outbox-status>". Whether a local port answers is an environment
       property, not a contract. Unsubscribed types stay verbatim (PENDING).
   R8  Desktop backup: file_size_bytes, file_size_formatted, backup_size_bytes
-      -> "<size>" (the SQLite file size is an engine artefact); the backup
+      -> "<size>" (the SQLite file size is an engine artefact); app_platform
+      -> "<platform>" (the host OS that served the request); the backup
       response's timestamp -> "<timestamp>" (a local-clock filename stamp).
   R9  BL-20: the reference fabricates input-tax credit boxes from the
       prepayment balance; the Go pack reports zero. The four fabricated boxes
@@ -329,6 +330,8 @@ def normalize(value, rules: Rules | None = None, data_dir: str | None = None):
                 out[key] = "<tax-credit>"
             elif key in SIZE_KEYS:
                 out[key] = "<size>"
+            elif key == "app_platform" and isinstance(item, str):
+                out[key] = "<platform>"
             elif key in HASH_KEYS and isinstance(item, str):
                 out[key] = "<hash>"
             elif key == "sha256" and value.get("kind") == "reversal_of" and isinstance(item, str):

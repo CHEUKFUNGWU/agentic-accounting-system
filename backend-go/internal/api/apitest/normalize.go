@@ -60,6 +60,7 @@ func Normalize(v any) any { return NormalizeWith(v, DefaultRules(), "") }
 //	R7  outbox event status -> "<outbox-status>" for subscribed event types
 //	    (opt-out).
 //	R8  file_size_bytes, file_size_formatted, backup_size_bytes -> "<size>";
+//	    app_platform -> "<platform>" (the host OS that served the request);
 //	    the timestamp of a BACKUP_CREATED response -> "<timestamp>".
 //	R9  fabricated input-tax credit box -> "<tax-credit>" (opt-out).
 //	R10 voucher_no key -> "<voucher-no>"; 記-YYYY-MM-NNNN and JV-YYYY-NNNN,
@@ -96,6 +97,8 @@ func normalizeObject(value map[string]any, rules Rules, dataDir string) map[stri
 			out[key] = "<tax-credit>"
 		case sizeKeys[key]:
 			out[key] = "<size>"
+		case key == "app_platform" && isStr:
+			out[key] = "<platform>"
 		case hashKeys[key] && isStr:
 			out[key] = "<hash>"
 		case key == "sha256" && value["kind"] == "reversal_of" && isStr:

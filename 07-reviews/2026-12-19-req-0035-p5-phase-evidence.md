@@ -40,3 +40,19 @@ Date: 2026-12-19. Phase evidence for [ADR-0002 §3 P5](../03-planning/adr-0002-b
 5. **BL-34 REST compatibility**: supplied `billDate`/`issueDate`/`date` values are retained, while an omitted document date still falls back to today so the frozen legacy workspace flows stay golden-identical. Full late-document correction routing is implemented and pinned in `domain/workflow` tests, not wired into the legacy REST adapter.
 6. **P4 deferred polish**: `DecodeArgs` required-argument schema self-validation was not implemented; the existing tool fast paths refuse missing inputs with reference texts, and write-path tools remain unit-pinned. P4's `cmd/aasd` MCP mount wiring is delivered.
 7. **Unverified**: `frontend npm run build:web` and a real browser end-to-end run (no `node_modules`, module proxy unreachable); live browser CORS session; operator `pg_dump` restore flow; REQ-0011+ capabilities and statutory rule packs remain out of scope.
+
+## Follow-up verification run (2026-12-19, Linux cloud environment)
+
+Dependencies were downloaded from `backend-go/go.mod` and `frontend/package-lock.json` (`go mod download`, `npm ci`) on Linux (go1.27.5, Node 22), then the standing gate and the open frontend gate were re-run.
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Formatting, vet, build | `gofmt -l .`, `go vet ./...`, `go build ./...` | PASS |
+| Go suite, SQLite | `go test ./... -count=1` | First run FAIL: `TestRESTGolden/legacy_flow_desktop`, three steps differ only in `app_platform` (`linux` served, `darwin` recorded). The handler reports the host OS, as the reference's `sys.platform` does, so the value is an environment property, not a contract. Fixed by normalizer rule R8 (`app_platform` → `<platform>`) in both `internal/api/apitest/normalize.go` and `tools/gen_rest_fixtures.py`, and the three recorded values in `fixtures/rest/legacy_flow_desktop.json` re-normalized. Re-run PASS |
+| Go suite, PostgreSQL | `AAS_TEST_PG_DSN=… go test ./... -count=1` against a local PostgreSQL | PASS (all packages) |
+| Frontend unit tests | `npm run test:monolith` | PASS (21/21) |
+| Frontend build | `npm run build:web` | FAIL, 76 TypeScript errors, all caused by one missing directory: `frontend/src/lib/` (`utils`, `format`, `labels`, `terms`, imported by 70+ components) was never committed, because the root `.gitignore` Python rule `lib/` also matches `frontend/src/lib/`. The same failure exists on `main`; it is not a P5 regression. `.gitignore` now un-ignores `frontend/src/lib/`; the files themselves exist only in the owner's local checkout and must be added from there |
+| Browser end-to-end flow | `aasd` + `vite` + browser | NOT RUN: blocked by the frontend build failure above |
+| Static route parity | every `/api/v1` path in `frontend/src/api/client.ts` and `frontend/src/monolith/auth.ts` against `internal/api/routes.go`; `aasd` default `127.0.0.1:8000` against `client.ts` and the vite proxy | PASS |
+
+The "前端 build:web 後完成完整操作流程" gate stays UNVERIFIED until `frontend/src/lib/` is committed and the build and browser flow are re-run.

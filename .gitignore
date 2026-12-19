@@ -18,6 +18,8 @@ downloads/
 eggs/
 .eggs/
 lib/
+# lib/ above is the Python packaging rule; the frontend's shared helpers live in frontend/src/lib.
+!frontend/src/lib/
 lib64/
 parts/
 sdist/

@@ -88,7 +88,7 @@
     "cache-control": "no-store"
    },
    "body": {
-    "app_platform": "darwin",
+    "app_platform": "<platform>",
     "engine": "SQLite WAL",
     "exists": true,
     "file_path": "<path>",
@@ -120,7 +120,7 @@
     "cache-control": "no-store"
    },
    "body": {
-    "app_platform": "darwin",
+    "app_platform": "<platform>",
     "engine": "SQLite WAL",
     "exists": true,
     "file_path": "<path>",
@@ -473,7 +473,7 @@
     "cache-control": "no-store"
    },
    "body": {
-    "app_platform": "darwin",
+    "app_platform": "<platform>",
     "engine": "SQLite WAL",
     "exists": true,
     "file_path": "<path>",
