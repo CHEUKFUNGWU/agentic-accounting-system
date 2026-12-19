@@ -36,15 +36,24 @@ var supportedFilingJurisdictions = map[string]bool{
 
 // StatutoryTaxReport is the reference's statutory_tax_schedule dict.
 type StatutoryTaxReport struct {
-	StatementRef               string                 `json:"statement_ref"` // "TAX"
-	Jurisdiction               string                 `json:"jurisdiction"`
-	ReturnFormName             string                 `json:"return_form_name"`
-	ReliefApplied              string                 `json:"relief_applied"`
+	StatementRef   string `json:"statement_ref"` // "TAX"
+	Jurisdiction   string `json:"jurisdiction"`
+	ReturnFormName string `json:"return_form_name"`
+	ReliefApplied  string `json:"relief_applied"`
+	// FilingBoxes is written ONLY through the box closure below — the
+	// boxOrder sidecar must stay in lockstep with it (the pack's TAX
+	// schedule renders the boxes as an ordered list from boxOrder).
 	FilingBoxes                map[string]money.Money `json:"filing_boxes"`
 	TotalStatutoryTaxPayable   money.Money            `json:"total_statutory_tax_payable"`
 	EndingCashBalance          money.Money            `json:"ending_cash_balance"`
 	RecommendedTaxVaultReserve money.Money            `json:"recommended_tax_vault_reserve"`
 	SafeToSpendOperatingCash   money.Money            `json:"safe_to_spend_operating_cash"`
+
+	// boxOrder records the boxes in the order the schedule declares them —
+	// the pack's TAX drill-down renders the boxes as an ORDERED list (the
+	// reference builds its items over the dict's insertion order). Unexported:
+	// never part of the schedule's own JSON.
+	boxOrder []string
 }
 
 // StatutoryTaxSchedule compiles the schedule for one jurisdiction over the
@@ -79,6 +88,7 @@ func StatutoryTaxSchedule(f *WindowFigures, jurisdiction string) (*StatutoryTaxR
 			return err
 		}
 		report.FilingBoxes[name] = v
+		report.boxOrder = append(report.boxOrder, name)
 		return nil
 	}
 	zeroCredit := func(boxName string) error {

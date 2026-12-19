@@ -1,0 +1,1 @@
+{"arguments":{"journal_id":"no-such-voucher"},"is_error":true,"module":"mcp","position":"GL_ACCOUNTANT","text":"Error executing tool get_voucher: VOUCHER_NOT_FOUND: 'no-such-voucher'","tool":"get_voucher"}

@@ -1,0 +1,1 @@
+{"arguments":{"exception_id":"exc-open","note":""},"is_error":true,"module":"mcp","position":"FINANCE_MANAGER","text":"Error executing tool resolve_exception: NOTE_REQUIRED: 結案必須說明處理方式。","tool":"resolve_exception"}

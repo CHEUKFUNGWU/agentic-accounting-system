@@ -203,3 +203,28 @@ func is4dp(s string) bool {
 	}
 	return true
 }
+
+// TestFilingBoxOrderMatchesBoxes: the pack's TAX schedule renders its items
+// from boxOrder — the ordered sidecar must carry every key FilingBoxes has,
+// or a box silently vanishes from the pack.
+func TestFilingBoxOrderMatchesBoxes(t *testing.T) {
+	for _, jurisdiction := range []string{"AU", "CN", "HK", "SG", "US", "EU"} {
+		rows := cashMonthRows()
+		f, err := DeriveFigures(rows)
+		if err != nil {
+			t.Fatalf("%s: derive: %v", jurisdiction, err)
+		}
+		report, _, err := StatutoryTaxSchedule(f, jurisdiction)
+		if err != nil {
+			t.Fatalf("%s: schedule: %v", jurisdiction, err)
+		}
+		if len(report.boxOrder) != len(report.FilingBoxes) {
+			t.Errorf("%s: boxOrder has %d names, FilingBoxes has %d", jurisdiction, len(report.boxOrder), len(report.FilingBoxes))
+		}
+		for _, name := range report.boxOrder {
+			if _, ok := report.FilingBoxes[name]; !ok {
+				t.Errorf("%s: boxOrder name %q missing from FilingBoxes", jurisdiction, name)
+			}
+		}
+	}
+}

@@ -18,4 +18,33 @@
 #       reason: >
 #         why the Go behaviour differs (the fix) and why excluding this one
 #         scenario from golden parity is valid.
-entries: []
+entries:
+  - finding: BL-07
+    module: mcp
+    scenario: call_AP_CLERK_list_vouchers
+    test: TestBL07ScopedProjectionHidesOutOfScopeVouchers
+    reason: >
+      The reference's list_vouchers/get_voucher served EVERY voucher to a
+      scoped clerk — the business-logic audit's account-scoped data leakage
+      (an AP clerk reading bank/equity voucher details). The Go fix scopes
+      every projection: a position without read_all_accounts sees only
+      vouchers whose line accounts all sit inside its prepare scope, and an
+      out-of-scope get_voucher refuses with ACCOUNT_OUT_OF_SCOPE. This case
+      (the AP clerk's list over the seeded mixed state) is the finding's
+      reproduction scenario: the reference lists 8 vouchers, the fixed Go
+      surface lists only the 2 the position could defend. The in-scope reads
+      (whoami, list_accounts, the AP clerk's own vouchers) keep full golden
+      parity — the exclusion is exactly the finding's scenario.
+  - finding: BL-17
+    module: mcp
+    scenario: call_GL_ACCOUNTANT_get_account_ledger
+    test: TestBL17LedgerIncludesReversedOriginal
+    reason: >
+      The reference's account_ledger dropped the REVERSED original when its
+      reversal posted — an original cash debit 100 plus reversal credit 100
+      reported a running balance of -100 instead of zero (the business-logic
+      audit's BL-17). The Go fix includes REVERSED originals beside their
+      posted reversals, so the seeded reversal pair nets to zero. This case
+      is the finding's reproduction scenario (the 1210 ledger over the
+      seeded original+reversal); every non-reversal ledger read keeps full
+      golden parity.

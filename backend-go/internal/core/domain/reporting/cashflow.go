@@ -379,17 +379,17 @@ func CashFlowStatement(chart []ledger.Account, lines []ledger.Line, start, end, 
 	// the window's profit and depreciation, then the working-capital
 	// movements (BL-14: every statement now reads the same anchored window).
 	indirect := []CFLine{
-		{StatementRef: "PL", Label: "Net Profit for the Period (本期淨利)", Amount: f.WindowNetProfit},
-		{StatementRef: "FA", Label: "Add back: Depreciation & Amortization (加：折舊及攤銷)", Amount: f.TotalDep},
-		{StatementRef: "AR", Label: "Increase / Decrease in Accounts Receivable (應收賬款變動)", Amount: negDisplay(f.DeltaAR)},
-		{StatementRef: "PREPAY", Label: "Increase / Decrease in Prepayments & Input Tax (預付及留抵稅額變動)", Amount: negDisplay(f.DeltaPrepay)},
-		{StatementRef: "AP", Label: "Increase / Decrease in Payables & Accruals (應付及應計費用變動)", Amount: f.DeltaAP},
-		{StatementRef: "TAX", Label: "Increase / Decrease in Statutory Taxes Payable (應交稅費變動)", Amount: f.DeltaTax},
+		{StatementRef: "PL", Label: cfLabelNetProfit, Amount: f.WindowNetProfit},
+		{StatementRef: "FA", Label: cfLabelDepAddBack, Amount: f.TotalDep},
+		{StatementRef: "AR", Label: cfLabelARMovement, Amount: negDisplay(f.DeltaAR)},
+		{StatementRef: "PREPAY", Label: cfLabelPrepayMovement, Amount: negDisplay(f.DeltaPrepay)},
+		{StatementRef: "AP", Label: cfLabelAPMovement, Amount: f.DeltaAP},
+		{StatementRef: "TAX", Label: cfLabelTaxMovement, Amount: f.DeltaTax},
 	}
 	memo := []CFLine{
-		{StatementRef: "AR", Label: "Cash Received from Customers (銷售商品、提供勞務收到的現金)", Amount: flows.MemoCustomers},
-		{StatementRef: "AP", Label: "Cash Paid to Suppliers & Employees (購買商品、接受勞務及營運支付的現金)", Amount: flows.MemoSuppliers},
-		{StatementRef: "TAX", Label: "Cash Paid for Taxes & Levies (支付的各項稅費)", Amount: flows.MemoTaxes},
+		{StatementRef: "AR", Label: cfLabelCollected, Amount: flows.MemoCustomers},
+		{StatementRef: "AP", Label: cfLabelPaidSuppliers, Amount: flows.MemoSuppliers},
+		{StatementRef: "TAX", Label: cfLabelPaidTaxes, Amount: flows.MemoTaxes},
 	}
 	opNet, err := q4(flows.OperatingIn.Sub(flows.OperatingOut))
 	if err != nil {
@@ -412,11 +412,11 @@ func CashFlowStatement(chart []ledger.Account, lines []ledger.Line, start, end, 
 		return nil, err
 	}
 	investing := []CFLine{
-		{StatementRef: "FA", Label: "Payments for Property, Plant & Equipment (購建固定資產支付的現金)", Amount: invNet},
+		{StatementRef: "FA", Label: cfLabelCapex, Amount: invNet},
 	}
 	financing := []CFLine{
-		{StatementRef: "EQ", Label: "Capital Contributions / Dividends (吸收投資或分配股利)", Amount: flows.FinancingEquity},
-		{StatementRef: "DIRECTOR", Label: "Net Director's Loan / Owner Drawings Movement (股東/業主往來資金變動)", Amount: flows.FinancingDirector},
+		{StatementRef: "EQ", Label: cfLabelCapital, Amount: flows.FinancingEquity},
+		{StatementRef: "DIRECTOR", Label: cfLabelDirectorLoan, Amount: flows.FinancingDirector},
 	}
 	return &CashFlowStatementReport{
 		StatementCode:                  "CF",
