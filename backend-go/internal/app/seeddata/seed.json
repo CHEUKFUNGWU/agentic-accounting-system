@@ -1,0 +1,568 @@
+{
+  "entities": {
+    "AU-OPC-01": {
+      "legal_name": "Spark AI Studio Pty Ltd (Single-Director OPC)",
+      "entity_structure": "OPC_LIMITED",
+      "jurisdiction": "AU",
+      "currency": "AUD",
+      "accounting_standard": "AASB_TIER2",
+      "tax_id": "51824753556",
+      "reporting_status": "READY"
+    },
+    "CN-OPC-01": {
+      "legal_name": "上海智算一人有限公司 (PRC One-Person Ltd)",
+      "entity_structure": "OPC_LIMITED",
+      "jurisdiction": "CN",
+      "currency": "CNY",
+      "accounting_standard": "PRC_SMALL",
+      "tax_id": "91310000MA1FL8888X",
+      "reporting_status": "READY"
+    },
+    "HK-SME-01": {
+      "legal_name": "Pacific Nexus Tech Limited (HK SME)",
+      "entity_structure": "SME_CORP",
+      "jurisdiction": "HK",
+      "currency": "HKD",
+      "accounting_standard": "SME_FRS_HK",
+      "tax_id": "38910291",
+      "reporting_status": "READY"
+    },
+    "SG-OPC-01": {
+      "legal_name": "Merlion Autonomous Labs Pte. Ltd. (SG Exempt Private OPC)",
+      "entity_structure": "OPC_LIMITED",
+      "jurisdiction": "SG",
+      "currency": "SGD",
+      "accounting_standard": "SFRS_SMALL",
+      "tax_id": "202612345K",
+      "reporting_status": "READY"
+    },
+    "US-SOLE-01": {
+      "legal_name": "Griffin Analytics LLC (US Single-Member Disregarded LLC / Schedule C)",
+      "entity_structure": "SOLE_PROPRIETOR",
+      "jurisdiction": "US",
+      "currency": "USD",
+      "accounting_standard": "US_GAAP",
+      "tax_id": "84-2910482",
+      "reporting_status": "READY"
+    },
+    "EU-OPC-01": {
+      "legal_name": "rheinAI Cloud UG / GmbH (EU Single-Member OPC)",
+      "entity_structure": "OPC_LIMITED",
+      "jurisdiction": "EU",
+      "currency": "EUR",
+      "accounting_standard": "IFRS",
+      "tax_id": "DE123456789",
+      "reporting_status": "READY"
+    }
+  },
+  "trial_balance": [
+    {
+      "account_code": "1110",
+      "account_name": "Cash at Bank - Operating Account (銀行存款)",
+      "account_type": "ASSET",
+      "fs_category": "CASH",
+      "statement_ref": "CASH",
+      "cash_flow_activity": "CASH_EQUIV",
+      "opening_balance": "85000.0000",
+      "period_op_debit": "142000.0000",
+      "period_op_credit": "64500.0000",
+      "adjustment_debit": "0.0000",
+      "adjustment_credit": "0.0000"
+    },
+    {
+      "account_code": "1210",
+      "account_name": "Accounts Receivable Control (應收賬款)",
+      "account_type": "ASSET",
+      "fs_category": "AR",
+      "statement_ref": "AR",
+      "cash_flow_activity": "OPERATING_WC",
+      "opening_balance": "18000.0000",
+      "period_op_debit": "165000.0000",
+      "period_op_credit": "142000.0000",
+      "adjustment_debit": "0.0000",
+      "adjustment_credit": "0.0000"
+    },
+    {
+      "account_code": "1420",
+      "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+      "account_type": "ASSET",
+      "fs_category": "PREPAY_TAX",
+      "statement_ref": "PREPAY",
+      "cash_flow_activity": "OPERATING_WC",
+      "opening_balance": "4000.0000",
+      "period_op_debit": "6500.0000",
+      "period_op_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "adjustment_credit": "1500.0000"
+    },
+    {
+      "account_code": "1610",
+      "account_name": "Computer & AI Server Equipment - Cost (固定資產原值)",
+      "account_type": "ASSET",
+      "fs_category": "FIXED_ASSET",
+      "statement_ref": "FA",
+      "cash_flow_activity": "INVESTING",
+      "opening_balance": "36000.0000",
+      "period_op_debit": "12000.0000",
+      "period_op_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "adjustment_credit": "0.0000"
+    },
+    {
+      "account_code": "1650",
+      "account_name": "Accumulated Depreciation (累計折舊)",
+      "account_type": "ASSET",
+      "fs_category": "CONTRA_ASSET",
+      "statement_ref": "FA",
+      "cash_flow_activity": "NON_CASH",
+      "opening_balance": "-6000.0000",
+      "period_op_debit": "0.0000",
+      "period_op_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "adjustment_credit": "2000.0000"
+    },
+    {
+      "account_code": "2110",
+      "account_name": "Accounts Payable & Accrued Expenses (應付賬款及應計費用)",
+      "account_type": "LIABILITY",
+      "fs_category": "AP_ACCRUAL",
+      "statement_ref": "AP",
+      "cash_flow_activity": "OPERATING_WC",
+      "opening_balance": "-12000.0000",
+      "period_op_debit": "52500.0000",
+      "period_op_credit": "58000.0000",
+      "adjustment_debit": "0.0000",
+      "adjustment_credit": "3500.0000"
+    },
+    {
+      "account_code": "2190",
+      "account_name": "Director's Loan / Owner's Current Account (股東/董事往來 / 業主往來)",
+      "account_type": "LIABILITY",
+      "fs_category": "DIRECTOR_LOAN",
+      "statement_ref": "DIRECTOR",
+      "cash_flow_activity": "FINANCING",
+      "opening_balance": "-15000.0000",
+      "period_op_debit": "0.0000",
+      "period_op_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "adjustment_credit": "0.0000"
+    },
+    {
+      "account_code": "2210",
+      "account_name": "Statutory Taxes Payable - GST/VAT/CIT (應交稅費)",
+      "account_type": "LIABILITY",
+      "fs_category": "TAX_PAYABLE",
+      "statement_ref": "TAX",
+      "cash_flow_activity": "OPERATING_WC",
+      "opening_balance": "-10000.0000",
+      "period_op_debit": "0.0000",
+      "period_op_credit": "15000.0000",
+      "adjustment_debit": "0.0000",
+      "adjustment_credit": "11200.0000"
+    },
+    {
+      "account_code": "3100",
+      "account_name": "Share Capital / Owner's Capital & Opening Surplus (實收資本及期初留存)",
+      "account_type": "EQUITY",
+      "fs_category": "EQUITY",
+      "statement_ref": "EQ",
+      "cash_flow_activity": "FINANCING",
+      "opening_balance": "-100000.0000",
+      "period_op_debit": "0.0000",
+      "period_op_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "adjustment_credit": "0.0000"
+    },
+    {
+      "account_code": "4100",
+      "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
+      "account_type": "REVENUE",
+      "fs_category": "REVENUE",
+      "statement_ref": "PL-10",
+      "cash_flow_activity": "OPERATING_WC",
+      "opening_balance": "0.0000",
+      "period_op_debit": "0.0000",
+      "period_op_credit": "150000.0000",
+      "adjustment_debit": "0.0000",
+      "adjustment_credit": "0.0000"
+    },
+    {
+      "account_code": "5100",
+      "account_name": "Direct Cloud GPU & LLM API Token Cost (主營業務成本)",
+      "account_type": "EXPENSE",
+      "fs_category": "COGS",
+      "statement_ref": "PL-20",
+      "cash_flow_activity": "OPERATING_WC",
+      "opening_balance": "0.0000",
+      "period_op_debit": "24000.0000",
+      "period_op_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "adjustment_credit": "0.0000"
+    },
+    {
+      "account_code": "6100",
+      "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+      "account_type": "EXPENSE",
+      "fs_category": "OPEX",
+      "statement_ref": "PL-40",
+      "cash_flow_activity": "OPERATING_WC",
+      "opening_balance": "0.0000",
+      "period_op_debit": "27500.0000",
+      "period_op_credit": "0.0000",
+      "adjustment_debit": "5000.0000",
+      "adjustment_credit": "0.0000"
+    },
+    {
+      "account_code": "6410",
+      "account_name": "Depreciation Expense (折舊費用)",
+      "account_type": "EXPENSE",
+      "fs_category": "DEPRECIATION",
+      "statement_ref": "FA",
+      "cash_flow_activity": "NON_CASH",
+      "opening_balance": "0.0000",
+      "period_op_debit": "0.0000",
+      "period_op_credit": "0.0000",
+      "adjustment_debit": "2000.0000",
+      "adjustment_credit": "0.0000"
+    },
+    {
+      "account_code": "7500",
+      "account_name": "Income Tax Expense (所得稅費用)",
+      "account_type": "EXPENSE",
+      "fs_category": "TAX_EXPENSE",
+      "statement_ref": "TAX",
+      "cash_flow_activity": "OPERATING_WC",
+      "opening_balance": "0.0000",
+      "period_op_debit": "0.0000",
+      "period_op_credit": "0.0000",
+      "adjustment_debit": "11200.0000",
+      "adjustment_credit": "0.0000"
+    }
+  ],
+  "tax_codes": {
+    "AU": [
+      {
+        "tax_code": "AU_GST_10",
+        "description": "GST 10%",
+        "tax_mechanism": "VAT_GST_CREDIT",
+        "rate": "0.100000",
+        "recoverable_pct": "1.0000",
+        "statutory_return_box": "BAS_1A_1B",
+        "tax_account_code": "2210"
+      },
+      {
+        "tax_code": "AU_GST_FREE",
+        "description": "GST-free supply",
+        "tax_mechanism": "EXEMPT",
+        "rate": "0.000000",
+        "recoverable_pct": "0.0000",
+        "statutory_return_box": "BAS_G1"
+      },
+      {
+        "tax_code": "AU_INPUT_GST",
+        "description": "Input GST credit on purchases",
+        "tax_mechanism": "VAT_GST_CREDIT",
+        "rate": "0.100000",
+        "recoverable_pct": "1.0000",
+        "statutory_return_box": "BAS_1B_GST_CREDITS",
+        "tax_account_code": "1420"
+      }
+    ],
+    "CN": [
+      {
+        "tax_code": "CN_VAT_13",
+        "description": "增值稅 13%",
+        "tax_mechanism": "VAT_GST_CREDIT",
+        "rate": "0.130000",
+        "recoverable_pct": "1.0000",
+        "tax_account_code": "2210"
+      },
+      {
+        "tax_code": "CN_VAT_9",
+        "description": "增值稅 9%",
+        "tax_mechanism": "VAT_GST_CREDIT",
+        "rate": "0.090000",
+        "recoverable_pct": "1.0000",
+        "tax_account_code": "2210"
+      },
+      {
+        "tax_code": "CN_VAT_6",
+        "description": "增值稅 6%",
+        "tax_mechanism": "VAT_GST_CREDIT",
+        "rate": "0.060000",
+        "recoverable_pct": "1.0000",
+        "tax_account_code": "2210"
+      },
+      {
+        "tax_code": "CN_VAT_SMALL_3",
+        "description": "小規模納稅人 3%",
+        "tax_mechanism": "SMALL_SCALE_VAT",
+        "rate": "0.030000",
+        "recoverable_pct": "0.0000",
+        "tax_account_code": "2210"
+      },
+      {
+        "tax_code": "CN_INPUT_VAT",
+        "description": "進項稅額",
+        "tax_mechanism": "VAT_GST_CREDIT",
+        "rate": "0.130000",
+        "recoverable_pct": "1.0000",
+        "tax_account_code": "1420"
+      }
+    ],
+    "HK": [
+      {
+        "tax_code": "HK_NO_VAT",
+        "description": "香港不設增值稅／銷售稅",
+        "tax_mechanism": "EXEMPT",
+        "rate": "0.000000",
+        "recoverable_pct": "0.0000"
+      },
+      {
+        "tax_code": "HK_OFFSHORE",
+        "description": "離岸利潤（非源自香港）",
+        "tax_mechanism": "EXEMPT",
+        "rate": "0.000000",
+        "recoverable_pct": "0.0000"
+      }
+    ],
+    "SG": [
+      {
+        "tax_code": "SG_GST_9_SR",
+        "description": "GST 9% standard-rated",
+        "tax_mechanism": "VAT_GST_CREDIT",
+        "rate": "0.090000",
+        "recoverable_pct": "1.0000",
+        "statutory_return_box": "GST_F5_BOX1",
+        "tax_account_code": "2210"
+      },
+      {
+        "tax_code": "SG_GST_9_RC",
+        "description": "GST 9% reverse charge (imported services)",
+        "tax_mechanism": "REVERSE_CHARGE",
+        "rate": "0.090000",
+        "recoverable_pct": "1.0000",
+        "statutory_return_box": "GST_F5_BOX7",
+        "tax_account_code": "2210"
+      },
+      {
+        "tax_code": "SG_GST_ZR",
+        "description": "GST zero-rated",
+        "tax_mechanism": "ZERO_RATED",
+        "rate": "0.000000",
+        "recoverable_pct": "1.0000"
+      },
+      {
+        "tax_code": "SG_INPUT_GST",
+        "description": "Input GST claimable",
+        "tax_mechanism": "VAT_GST_CREDIT",
+        "rate": "0.090000",
+        "recoverable_pct": "1.0000",
+        "tax_account_code": "1420"
+      }
+    ],
+    "US": [
+      {
+        "tax_code": "US_SALES_TAX_8_25",
+        "description": "State sales tax 8.25%",
+        "tax_mechanism": "US_SALES_TAX",
+        "rate": "0.082500",
+        "recoverable_pct": "0.0000",
+        "tax_account_code": "2210"
+      },
+      {
+        "tax_code": "US_CONSUMER_USE_TAX_8_25",
+        "description": "Consumer use tax 8.25% (nexus accrual)",
+        "tax_mechanism": "US_USE_TAX_ACCRUAL",
+        "rate": "0.082500",
+        "recoverable_pct": "0.0000",
+        "tax_account_code": "2210"
+      },
+      {
+        "tax_code": "US_EXEMPT",
+        "description": "Exempt / not subject to sales tax",
+        "tax_mechanism": "EXEMPT",
+        "rate": "0.000000",
+        "recoverable_pct": "0.0000"
+      }
+    ],
+    "EU": [
+      {
+        "tax_code": "EU_VAT_20_STD",
+        "description": "VAT 20% standard rate",
+        "tax_mechanism": "VAT_GST_CREDIT",
+        "rate": "0.200000",
+        "recoverable_pct": "1.0000",
+        "tax_account_code": "2210"
+      },
+      {
+        "tax_code": "EU_IC_REVERSE_CHARGE_20",
+        "description": "Intra-community reverse charge 20%",
+        "tax_mechanism": "REVERSE_CHARGE",
+        "rate": "0.200000",
+        "recoverable_pct": "1.0000",
+        "tax_account_code": "2210"
+      },
+      {
+        "tax_code": "EU_VAT_ZERO",
+        "description": "Zero-rated intra-community supply",
+        "tax_mechanism": "ZERO_RATED",
+        "rate": "0.000000",
+        "recoverable_pct": "1.0000"
+      },
+      {
+        "tax_code": "EU_INPUT_VAT",
+        "description": "Input VAT recoverable",
+        "tax_mechanism": "VAT_GST_CREDIT",
+        "rate": "0.200000",
+        "recoverable_pct": "1.0000",
+        "tax_account_code": "1420"
+      }
+    ]
+  },
+  "principals": [
+    {
+      "principal_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0001",
+      "principal_key": "bookkeeper-maker-01",
+      "display_name": "bookkeeper-and-split-agent",
+      "position_id": "AP_CLERK",
+      "is_human": false,
+      "status": "ACTIVE",
+      "max_auto_approve_func_amount": "0.0000",
+      "min_confidence_threshold": "0.9000",
+      "role": "MAKER_AP"
+    },
+    {
+      "principal_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0002",
+      "principal_key": "workpaper-close-01",
+      "display_name": "month-end-close-agent",
+      "position_id": "GL_ACCOUNTANT",
+      "is_human": false,
+      "status": "ACTIVE",
+      "max_auto_approve_func_amount": "0.0000",
+      "min_confidence_threshold": "0.9200",
+      "role": "MAKER_CLOSE_CONSOL"
+    },
+    {
+      "principal_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbb0001",
+      "principal_key": "controller-checker-01",
+      "display_name": "controller-reviewer-agent",
+      "position_id": "GL_ACCOUNTANT",
+      "is_human": false,
+      "status": "ACTIVE",
+      "max_auto_approve_func_amount": "25000.0000",
+      "min_confidence_threshold": "0.9500",
+      "role": "CHECKER_CONTROLLER"
+    },
+    {
+      "principal_id": "dddddddd-dddd-dddd-dddd-dddddddd0001",
+      "principal_key": "cpa-griffin",
+      "display_name": "Griffin (CPA / External Reviewer)",
+      "position_id": "CPA_ADVISOR",
+      "is_human": true,
+      "status": "ACTIVE",
+      "max_auto_approve_func_amount": "999999999.0000",
+      "min_confidence_threshold": "0.0000",
+      "role": "HUMAN_CPA"
+    },
+    {
+      "principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0001",
+      "principal_key": "cashier-01",
+      "display_name": "Cashier Bot (出納)",
+      "position_id": "CASHIER",
+      "is_human": false,
+      "status": "ACTIVE",
+      "max_auto_approve_func_amount": "0.0000",
+      "min_confidence_threshold": "0.9000",
+      "role": "MAKER_BANK_REC"
+    },
+    {
+      "principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0002",
+      "principal_key": "ar-clerk-01",
+      "display_name": "AR Clerk Bot (應收會計)",
+      "position_id": "AR_CLERK",
+      "is_human": false,
+      "status": "ACTIVE",
+      "max_auto_approve_func_amount": "0.0000",
+      "min_confidence_threshold": "0.9500",
+      "role": "MAKER_AR_REVREC"
+    },
+    {
+      "principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0003",
+      "principal_key": "ap-clerk-01",
+      "display_name": "AP Clerk Bot (應付會計)",
+      "position_id": "AP_CLERK",
+      "is_human": false,
+      "status": "ACTIVE",
+      "max_auto_approve_func_amount": "0.0000",
+      "min_confidence_threshold": "0.9500",
+      "role": "MAKER_AP"
+    },
+    {
+      "principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0004",
+      "principal_key": "fa-clerk-01",
+      "display_name": "FA Clerk Bot (固定資產會計)",
+      "position_id": "FA_CLERK",
+      "is_human": false,
+      "status": "ACTIVE",
+      "max_auto_approve_func_amount": "0.0000",
+      "min_confidence_threshold": "0.9800",
+      "role": "MAKER_INV_FA"
+    },
+    {
+      "principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0005",
+      "principal_key": "tax-clerk-01",
+      "display_name": "Tax Clerk Bot (稅務會計)",
+      "position_id": "TAX_CLERK",
+      "is_human": false,
+      "status": "ACTIVE",
+      "max_auto_approve_func_amount": "0.0000",
+      "min_confidence_threshold": "0.9800",
+      "role": "MAKER_BOOKKEEPER"
+    },
+    {
+      "principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0006",
+      "principal_key": "gl-chief-01",
+      "display_name": "Chief Accountant Bot (會計主任)",
+      "position_id": "GL_ACCOUNTANT",
+      "is_human": false,
+      "status": "ACTIVE",
+      "max_auto_approve_func_amount": "0.0000",
+      "min_confidence_threshold": "0.0000",
+      "role": "CHECKER_CONTROLLER"
+    },
+    {
+      "principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0007",
+      "principal_key": "finance-manager-01",
+      "display_name": "Finance Manager Bot (財務經理)",
+      "position_id": "FINANCE_MANAGER",
+      "is_human": false,
+      "status": "ACTIVE",
+      "max_auto_approve_func_amount": "0.0000",
+      "min_confidence_threshold": "0.0000",
+      "role": "CHECKER_CONTROLLER"
+    },
+    {
+      "principal_id": "ffffffff-ffff-ffff-ffff-ffffffff0001",
+      "principal_key": "founder-director-01",
+      "display_name": "Founder / Director (human)",
+      "position_id": "FOUNDER_DIRECTOR",
+      "is_human": true,
+      "status": "ACTIVE",
+      "max_auto_approve_func_amount": "0.0000",
+      "min_confidence_threshold": "0.0000",
+      "role": "HUMAN_CPA"
+    },
+    {
+      "principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0008",
+      "principal_key": "auditor-readonly-01",
+      "display_name": "Auditor Bot (唯讀)",
+      "position_id": "AUDITOR_READONLY",
+      "is_human": false,
+      "status": "ACTIVE",
+      "max_auto_approve_func_amount": "0.0000",
+      "min_confidence_threshold": "0.0000",
+      "role": "AUDITOR_INTERNAL"
+    }
+  ]
+}

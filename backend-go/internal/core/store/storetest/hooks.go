@@ -68,6 +68,23 @@ func RunSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 	t.Run("ExceptionsQueue", func(t *testing.T) { testExceptions(t, newStore) })
 	t.Run("AuthLookups", func(t *testing.T) { testAuthLookups(t, newStore) })
 	t.Run("BackupRestoreRoundTrip", func(t *testing.T) { testBackupRestore(t, newStore) })
+
+	// P5 (REQ-0035): the new-behaviour surface of migrations 0007..0009.
+	t.Run("P5LoginThrottle", func(t *testing.T) { testP5LoginThrottle(t, newStore) })
+	t.Run("P5LoginSuccess", func(t *testing.T) { testP5LoginSuccess(t, newStore) })
+	t.Run("P5PrincipalAdmin", func(t *testing.T) { testP5PrincipalAdmin(t, newStore) })
+	t.Run("P5Workspace", func(t *testing.T) { testP5Workspace(t, newStore) })
+	t.Run("P5ReferenceData", func(t *testing.T) { testP5ReferenceData(t, newStore) })
+	t.Run("P5LegacyLogs", func(t *testing.T) { testP5LegacyLogs(t, newStore) })
+	t.Run("P5Proposals", func(t *testing.T) { testP5Proposals(t, newStore) })
+	t.Run("P5OutboxEnlistment", func(t *testing.T) { testP5OutboxEnlistment(t, newStore) })
+	t.Run("P5OutboxDeliveryLifecycle", func(t *testing.T) { testP5OutboxDeliveryLifecycle(t, newStore) })
+	t.Run("P5OutboxClaimRace", func(t *testing.T) { testP5OutboxClaimRace(t, newStore) })
+	t.Run("P5OutboxRecentOrder", func(t *testing.T) { testP5OutboxRecentOrder(t, newStore) })
+	t.Run("P5OutboxArguments", func(t *testing.T) { testP5OutboxArguments(t, newStore) })
+	// The pure helpers of the outbox types: no store, so it runs once per
+	// adapter binary rather than per database.
+	t.Run("P5OutboxHelpers", func(t *testing.T) { testP5OutboxHelpers(t) })
 }
 
 // ---------------------------------------------------------------------------

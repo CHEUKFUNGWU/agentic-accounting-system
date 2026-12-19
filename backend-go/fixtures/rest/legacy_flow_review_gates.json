@@ -1,0 +1,531 @@
+{
+ "module": "rest",
+ "case": "legacy_flow_review_gates",
+ "description": "Who may decide: agents never review; escalation to the CPA; finalized journals refuse.",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "ap-clerk-01",
+   "position_id": "AP_CLERK",
+   "display_name": "AP Clerk Bot (應付會計)",
+   "is_human": false
+  },
+  {
+   "principal_key": "gl-chief-01",
+   "position_id": "GL_ACCOUNTANT",
+   "display_name": "Chief Accountant Bot (會計主任)",
+   "is_human": false
+  },
+  {
+   "principal_key": "cpa-griffin",
+   "position_id": "CPA_ADVISOR",
+   "display_name": "Griffin (CPA / External Reviewer)",
+   "is_human": true
+  },
+  {
+   "principal_key": "gl-human",
+   "position_id": "GL_ACCOUNTANT",
+   "display_name": "Chief accountant operator",
+   "is_human": true
+  }
+ ],
+ "rules": {
+  "voucher_number": true,
+  "reporting_pack": true,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "l post aje",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/reporting/aje",
+   "json": {
+    "entity_code": "AU-OPC-01",
+    "debit_account_code": "6100",
+    "credit_account_code": "2110",
+    "amount": "1500.0000",
+    "memo": "Accrued external CPA review fee",
+    "statement_ref": "AP"
+   },
+   "capture": {
+    "jid": "aje_result.journal_id"
+   }
+  },
+  {
+   "name": "l agent cannot review",
+   "actor": "gl-chief-01",
+   "method": "POST",
+   "path": "/api/v1/journals/{jid}/review",
+   "json": {
+    "action": "APPROVE"
+   }
+  },
+  {
+   "name": "l review a finalized journal",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/journals/MIGRATION-AU-OPC-01-OPERATIONAL/review",
+   "json": {
+    "action": "APPROVE"
+   }
+  },
+  {
+   "name": "l chief accountant escalates",
+   "actor": "gl-human",
+   "method": "POST",
+   "path": "/api/v1/journals/{jid}/review",
+   "json": {
+    "action": "APPROVE"
+   }
+  },
+  {
+   "name": "l journal awaiting cpa",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/journals/pending?entity_code=AU-OPC-01"
+  },
+  {
+   "name": "l cpa posts",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/journals/{jid}/review",
+   "json": {
+    "action": "APPROVE"
+   }
+  },
+  {
+   "name": "l ledger journals",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/ledger/journals"
+  }
+ ],
+ "expected": [
+  {
+   "name": "l post aje",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "aje_result": {
+     "aje": {
+      "aje_id": "<aje-id>",
+      "amount": "1500.0000",
+      "created_at": "2026-10-20T12:00:00+00:00",
+      "created_by": "AP Clerk Bot (應付會計)",
+      "credit_account_code": "2110",
+      "debit_account_code": "6100",
+      "entity_code": "AU-OPC-01",
+      "maker_principal_key": "ap-clerk-01",
+      "memo": "Accrued external CPA review fee",
+      "owner_position": "AP_CLERK",
+      "statement_ref": "AP"
+     },
+     "entry_layer": "AJE_MONTH_END",
+     "journal_id": "<uuid>",
+     "note": "調整分錄現在是一張憑證，需要複核後才會進到調整分錄欄位並反映在報表。",
+     "status": "AJE_PENDING_REVIEW",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "l agent cannot review",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "HUMAN_REVIEWER_REQUIRED: agents may pre-review and advise; approval, rejection and escalation require a human reviewer"
+   }
+  },
+  {
+   "name": "l review a finalized journal",
+   "status": 409,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "CANNOT_REVIEW_FINALIZED_JOURNAL: Journal 'MIGRATION-AU-OPC-01-OPERATIONAL' is already in status 'POSTED'. Cannot review multiple times."
+   }
+  },
+  {
+   "name": "l chief accountant escalates",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "action": "AWAITING_CPA",
+    "entry_status": "AWAITING_CPA",
+    "journal": {
+     "accounting_date": "2026-10-28",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "Month-end adjusting entry (AP). Awaiting review.",
+     "approved_by_principal_id": "<uuid>",
+     "approved_by_principal_key": "gl-human",
+     "basis": "JUDGEMENT",
+     "block_index": 0,
+     "created_at": "2026-10-20T12:00:00",
+     "created_by_principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0003",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "entry_layer": "AJE_MONTH_END",
+     "evidence_uris": [
+      {
+       "kind": "statement_reference",
+       "mime": "application/vnd.agentic-accounting.statement-schedule",
+       "name": "AP",
+       "sha256": "",
+       "size": 0,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "1500.0000",
+       "line_number": 1,
+       "memo": "Accrued external CPA review fee",
+       "statement_ref": "AP",
+       "tax_code": ""
+      },
+      {
+       "account_code": "2110",
+       "account_name": "Accounts Payable & Accrued Expenses (應付賬款及應計費用)",
+       "counterparty": "",
+       "credit": "1500.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "Accrued external CPA review fee",
+       "statement_ref": "AP",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Accrued external CPA review fee",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "proposal_json": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "review_notes": null,
+     "revision": 1,
+     "source_module": "AJE",
+     "status": "AWAITING_CPA",
+     "submitted_at": null,
+     "total_credit": "1500.0000",
+     "total_debit": "1500.0000",
+     "voucher_no": "<voucher-no>"
+    },
+    "note": "Exceeds the auto-approve scope for this position; escalated to Human CPA.",
+    "status": "SUCCESS"
+   }
+  },
+  {
+   "name": "l journal awaiting cpa",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "journals": [
+     {
+      "accounting_date": "2026-10-28",
+      "ai_confidence_score": "1.0000",
+      "ai_reasoning_summary": "Month-end adjusting entry (AP). Awaiting review.",
+      "approved_by_principal_id": "<uuid>",
+      "approved_by_principal_key": "gl-human",
+      "basis": "JUDGEMENT",
+      "block_index": 0,
+      "created_at": "2026-10-20T12:00:00",
+      "created_by_principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0003",
+      "created_by_principal_key": "ap-clerk-01",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": null,
+      "entry_layer": "AJE_MONTH_END",
+      "evidence_uris": [
+       {
+        "kind": "statement_reference",
+        "mime": "application/vnd.agentic-accounting.statement-schedule",
+        "name": "AP",
+        "sha256": "",
+        "size": 0,
+        "stored_name": "<stored>",
+        "uploaded_at": "2026-10-20T12:00:00+00:00",
+        "uploaded_by": "ap-clerk-01"
+       }
+      ],
+      "journal_id": "<uuid>",
+      "lines": [
+       {
+        "account_code": "6100",
+        "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+        "counterparty": "",
+        "credit": "0.0000",
+        "debit": "1500.0000",
+        "line_number": 1,
+        "memo": "Accrued external CPA review fee",
+        "statement_ref": "AP",
+        "tax_code": ""
+       },
+       {
+        "account_code": "2110",
+        "account_name": "Accounts Payable & Accrued Expenses (應付賬款及應計費用)",
+        "counterparty": "",
+        "credit": "1500.0000",
+        "debit": "0.0000",
+        "line_number": 2,
+        "memo": "Accrued external CPA review fee",
+        "statement_ref": "AP",
+        "tax_code": ""
+       }
+      ],
+      "memo": "Accrued external CPA review fee",
+      "period": "2026-10",
+      "posted_at": null,
+      "prev_entry_hash": null,
+      "proposal_json": null,
+      "reject_reason": null,
+      "reversal_of_journal_id": null,
+      "review_notes": null,
+      "revision": 1,
+      "source_module": "AJE",
+      "status": "AWAITING_CPA",
+      "submitted_at": null,
+      "total_credit": "1500.0000",
+      "total_debit": "1500.0000",
+      "voucher_no": "<voucher-no>"
+     }
+    ],
+    "pending_count": 1
+   }
+  },
+  {
+   "name": "l cpa posts",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "action": "APPROVED",
+    "entry_hash": "<hash>",
+    "entry_status": "POSTED",
+    "journal": {
+     "accounting_date": "2026-10-28",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "Month-end adjusting entry (AP). Awaiting review.",
+     "approved_by_principal_id": "dddddddd-dddd-dddd-dddd-dddddddd0001",
+     "approved_by_principal_key": "cpa-griffin",
+     "basis": "JUDGEMENT",
+     "block_index": 1,
+     "created_at": "2026-10-20T12:00:00",
+     "created_by_principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0003",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": "<hash>",
+     "entry_layer": "AJE_MONTH_END",
+     "evidence_uris": [
+      {
+       "kind": "statement_reference",
+       "mime": "application/vnd.agentic-accounting.statement-schedule",
+       "name": "AP",
+       "sha256": "",
+       "size": 0,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "1500.0000",
+       "line_number": 1,
+       "memo": "Accrued external CPA review fee",
+       "statement_ref": "AP",
+       "tax_code": ""
+      },
+      {
+       "account_code": "2110",
+       "account_name": "Accounts Payable & Accrued Expenses (應付賬款及應計費用)",
+       "counterparty": "",
+       "credit": "1500.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "Accrued external CPA review fee",
+       "statement_ref": "AP",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Accrued external CPA review fee",
+     "period": "2026-10",
+     "posted_at": "2026-10-20T12:00:00",
+     "prev_entry_hash": "<hash>",
+     "proposal_json": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "review_notes": null,
+     "revision": 2,
+     "source_module": "AJE",
+     "status": "POSTED",
+     "submitted_at": null,
+     "total_credit": "1500.0000",
+     "total_debit": "1500.0000",
+     "voucher_no": "<voucher-no>"
+    },
+    "status": "SUCCESS"
+   }
+  },
+  {
+   "name": "l ledger journals",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "journals": [
+     {
+      "accounting_date": "2026-10-28",
+      "ai_confidence_score": "1.0000",
+      "ai_reasoning_summary": "Month-end adjusting entry (AP). Awaiting review.",
+      "approved_by_principal_id": "dddddddd-dddd-dddd-dddd-dddddddd0001",
+      "approved_by_principal_key": "cpa-griffin",
+      "basis": "JUDGEMENT",
+      "block_index": 1,
+      "created_at": "2026-10-20T12:00:00",
+      "created_by_principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0003",
+      "created_by_principal_key": "ap-clerk-01",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": "<hash>",
+      "entry_layer": "AJE_MONTH_END",
+      "evidence_uris": [
+       {
+        "kind": "statement_reference",
+        "mime": "application/vnd.agentic-accounting.statement-schedule",
+        "name": "AP",
+        "sha256": "",
+        "size": 0,
+        "stored_name": "<stored>",
+        "uploaded_at": "2026-10-20T12:00:00+00:00",
+        "uploaded_by": "ap-clerk-01"
+       }
+      ],
+      "journal_id": "<uuid>",
+      "lines": [
+       {
+        "account_code": "6100",
+        "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+        "counterparty": "",
+        "credit": "0.0000",
+        "debit": "1500.0000",
+        "line_number": 1,
+        "memo": "Accrued external CPA review fee",
+        "statement_ref": "AP",
+        "tax_code": ""
+       },
+       {
+        "account_code": "2110",
+        "account_name": "Accounts Payable & Accrued Expenses (應付賬款及應計費用)",
+        "counterparty": "",
+        "credit": "1500.0000",
+        "debit": "0.0000",
+        "line_number": 2,
+        "memo": "Accrued external CPA review fee",
+        "statement_ref": "AP",
+        "tax_code": ""
+       }
+      ],
+      "memo": "Accrued external CPA review fee",
+      "period": "2026-10",
+      "posted_at": "2026-10-20T12:00:00",
+      "prev_entry_hash": "<hash>",
+      "proposal_json": null,
+      "reject_reason": null,
+      "reversal_of_journal_id": null,
+      "review_notes": null,
+      "revision": 2,
+      "source_module": "AJE",
+      "status": "POSTED",
+      "submitted_at": null,
+      "total_credit": "1500.0000",
+      "total_debit": "1500.0000",
+      "voucher_no": "<voucher-no>"
+     }
+    ],
+    "recent_outbox_events": [
+     {
+      "aggregate_id": "<uuid>",
+      "created_at": "2026-10-20T12:00:00+00:00",
+      "entity_code": "AU-OPC-01",
+      "event_id": "<uuid>",
+      "event_type": "journal.posted",
+      "payload": {
+       "block_index": 1,
+       "entry_hash": "<hash>",
+       "posted_by": "Griffin (CPA / External Reviewer)",
+       "trial_balance_columns": "adjustment"
+      },
+      "status": "<outbox-status>"
+     },
+     {
+      "aggregate_id": "<uuid>",
+      "created_at": "2026-10-20T12:00:00+00:00",
+      "entity_code": "AU-OPC-01",
+      "event_id": "<uuid>",
+      "event_type": "proposal.awaiting_cpa",
+      "payload": {
+       "reason": "Outside this position's auto-approve scope",
+       "reviewer": "Chief accountant operator"
+      },
+      "status": "PENDING"
+     },
+     {
+      "aggregate_id": "<aje-id>",
+      "created_at": "2026-10-20T12:00:00+00:00",
+      "entity_code": "AU-OPC-01",
+      "event_id": "<uuid>",
+      "event_type": "adjustment.proposed",
+      "payload": {
+       "aje_id": "<aje-id>",
+       "amount": "1500.0000",
+       "created_at": "2026-10-20T12:00:00+00:00",
+       "created_by": "AP Clerk Bot (應付會計)",
+       "credit_account_code": "2110",
+       "debit_account_code": "6100",
+       "entity_code": "AU-OPC-01",
+       "maker_principal_key": "ap-clerk-01",
+       "memo": "Accrued external CPA review fee",
+       "owner_position": "AP_CLERK",
+       "statement_ref": "AP"
+      },
+      "status": "PENDING"
+     }
+    ]
+   }
+  }
+ ]
+}

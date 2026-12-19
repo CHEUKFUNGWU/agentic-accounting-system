@@ -1,0 +1,538 @@
+{
+ "module": "rest",
+ "case": "legacy_flow_desktop",
+ "description": "Governance reads: company file, backup, agent activity, MCP surfaces.",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "admin-01",
+   "position_id": "ADMIN",
+   "display_name": "System administrator",
+   "is_human": true
+  },
+  {
+   "principal_key": "cpa-griffin",
+   "position_id": "CPA_ADVISOR",
+   "display_name": "Griffin (CPA / External Reviewer)",
+   "is_human": true
+  }
+ ],
+ "rules": {
+  "voucher_number": true,
+  "reporting_pack": false,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "d company file",
+   "actor": "admin-01",
+   "method": "GET",
+   "path": "/api/v1/desktop/company-file"
+  },
+  {
+   "name": "d backup",
+   "actor": "admin-01",
+   "method": "POST",
+   "path": "/api/v1/desktop/backup"
+  },
+  {
+   "name": "d company file after backup",
+   "actor": "admin-01",
+   "method": "GET",
+   "path": "/api/v1/desktop/company-file"
+  },
+  {
+   "name": "d agent activity",
+   "actor": "admin-01",
+   "method": "GET",
+   "path": "/api/v1/audit/agent-activity"
+  },
+  {
+   "name": "d no-human-review",
+   "actor": "admin-01",
+   "method": "GET",
+   "path": "/api/v1/audit/no-human-review"
+  },
+  {
+   "name": "d mcp surfaces",
+   "actor": "admin-01",
+   "method": "GET",
+   "path": "/api/v1/mcp/surfaces"
+  },
+  {
+   "name": "d cpa company file",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/desktop/company-file"
+  },
+  {
+   "name": "d cpa no-human-review other entity",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/audit/no-human-review?entity_code=CN-OPC-01"
+  },
+  {
+   "name": "d cpa agent activity limit",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/audit/agent-activity?entity_code=CN-OPC-01&limit=5"
+  }
+ ],
+ "expected": [
+  {
+   "name": "d company file",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "app_platform": "darwin",
+    "engine": "SQLite WAL",
+    "exists": true,
+    "file_path": "<path>",
+    "file_size_bytes": "<size>",
+    "file_size_formatted": "<size>",
+    "is_postgres": false,
+    "storage_type": "SQLite WAL (本地開發 / 離線模式)"
+   }
+  },
+  {
+   "name": "d backup",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "backup_file": "<path>",
+    "backup_size_bytes": "<size>",
+    "status": "BACKUP_CREATED",
+    "timestamp": "<timestamp>"
+   }
+  },
+  {
+   "name": "d company file after backup",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "app_platform": "darwin",
+    "engine": "SQLite WAL",
+    "exists": true,
+    "file_path": "<path>",
+    "file_size_bytes": "<size>",
+    "file_size_formatted": "<size>",
+    "is_postgres": false,
+    "storage_type": "SQLite WAL (本地開發 / 離線模式)"
+   }
+  },
+  {
+   "name": "d agent activity",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "activity": [],
+    "count": 0
+   }
+  },
+  {
+   "name": "d no-human-review",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "entity_code": "AU-OPC-01",
+    "entries": [
+     {
+      "amount": "143000.0000",
+      "basis": "MANUAL",
+      "prepared_by": "system-migration",
+      "requires_human_sampling": true,
+      "reviewed_by": "system-migration",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "amount": "429500.0000",
+      "basis": "MANUAL",
+      "prepared_by": "system-migration",
+      "requires_human_sampling": true,
+      "reviewed_by": "system-migration",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "amount": "18200.0000",
+      "basis": "MANUAL",
+      "prepared_by": "system-migration",
+      "requires_human_sampling": true,
+      "reviewed_by": "system-migration",
+      "voucher_no": "<voucher-no>"
+     }
+    ],
+    "fully_automated_count": 3,
+    "needs_sampling_count": 3
+   }
+  },
+  {
+   "name": "d mcp surfaces",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "surfaces": [
+     {
+      "account_scope": [
+       "1110"
+      ],
+      "can_prepare": true,
+      "can_review": false,
+      "position": "CASHIER",
+      "principal_key": "cashier-01",
+      "title": "出納",
+      "title_en": "Cashier",
+      "tool_count": 9,
+      "tools": [
+       "attach_evidence",
+       "create_voucher",
+       "get_account_ledger",
+       "get_voucher",
+       "list_accounts",
+       "list_vouchers",
+       "propose_entry_from_document",
+       "raise_exception",
+       "whoami"
+      ],
+      "url": "/mcp/cashier/"
+     },
+     {
+      "account_scope": [
+       "1210",
+       "4100"
+      ],
+      "can_prepare": true,
+      "can_review": false,
+      "position": "AR_CLERK",
+      "principal_key": "ar-clerk-01",
+      "title": "應收會計",
+      "title_en": "Receivables accountant",
+      "tool_count": 12,
+      "tools": [
+       "attach_evidence",
+       "create_voucher",
+       "get_account_ledger",
+       "get_voucher",
+       "list_accounts",
+       "list_vouchers",
+       "propose_entry_from_document",
+       "raise_exception",
+       "reverse_voucher",
+       "submit_voucher",
+       "void_voucher",
+       "whoami"
+      ],
+      "url": "/mcp/ar-clerk/"
+     },
+     {
+      "account_scope": [
+       "1420",
+       "2110",
+       "5100",
+       "6100"
+      ],
+      "can_prepare": true,
+      "can_review": false,
+      "position": "AP_CLERK",
+      "principal_key": "ap-clerk-01",
+      "title": "應付會計",
+      "title_en": "Payables accountant",
+      "tool_count": 12,
+      "tools": [
+       "attach_evidence",
+       "create_voucher",
+       "get_account_ledger",
+       "get_voucher",
+       "list_accounts",
+       "list_vouchers",
+       "propose_entry_from_document",
+       "raise_exception",
+       "reverse_voucher",
+       "submit_voucher",
+       "void_voucher",
+       "whoami"
+      ],
+      "url": "/mcp/ap-clerk/"
+     },
+     {
+      "account_scope": [
+       "1610",
+       "1650",
+       "6410"
+      ],
+      "can_prepare": true,
+      "can_review": false,
+      "position": "FA_CLERK",
+      "principal_key": "fa-clerk-01",
+      "title": "固定資產會計",
+      "title_en": "Fixed asset accountant",
+      "tool_count": 12,
+      "tools": [
+       "attach_evidence",
+       "create_voucher",
+       "get_account_ledger",
+       "get_voucher",
+       "list_accounts",
+       "list_vouchers",
+       "propose_entry_from_document",
+       "raise_exception",
+       "reverse_voucher",
+       "submit_voucher",
+       "void_voucher",
+       "whoami"
+      ],
+      "url": "/mcp/fa-clerk/"
+     },
+     {
+      "account_scope": [
+       "2210",
+       "7500"
+      ],
+      "can_prepare": true,
+      "can_review": false,
+      "position": "TAX_CLERK",
+      "principal_key": "tax-clerk-01",
+      "title": "稅務會計",
+      "title_en": "Tax accountant",
+      "tool_count": 12,
+      "tools": [
+       "attach_evidence",
+       "create_voucher",
+       "get_account_ledger",
+       "get_voucher",
+       "list_accounts",
+       "list_vouchers",
+       "propose_entry_from_document",
+       "raise_exception",
+       "reverse_voucher",
+       "submit_voucher",
+       "void_voucher",
+       "whoami"
+      ],
+      "url": "/mcp/tax-clerk/"
+     },
+     {
+      "account_scope": [
+       "2190",
+       "3100"
+      ],
+      "can_prepare": true,
+      "can_review": true,
+      "position": "GL_ACCOUNTANT",
+      "principal_key": "gl-chief-01",
+      "title": "會計主任／總帳會計",
+      "title_en": "Chief accountant / General ledger",
+      "tool_count": 17,
+      "tools": [
+       "attach_evidence",
+       "create_voucher",
+       "get_account_ledger",
+       "get_agent_activity",
+       "get_pending_reviews",
+       "get_reporting_pack",
+       "get_unreviewed_agent_entries",
+       "get_voucher",
+       "list_accounts",
+       "list_exceptions",
+       "list_vouchers",
+       "propose_entry_from_document",
+       "raise_exception",
+       "reverse_voucher",
+       "submit_voucher",
+       "void_voucher",
+       "whoami"
+      ],
+      "url": "/mcp/gl-accountant/"
+     },
+     {
+      "account_scope": [
+       "*"
+      ],
+      "can_prepare": true,
+      "can_review": true,
+      "position": "FINANCE_MANAGER",
+      "principal_key": "finance-manager-01",
+      "title": "財務經理",
+      "title_en": "Finance manager",
+      "tool_count": 18,
+      "tools": [
+       "attach_evidence",
+       "create_voucher",
+       "get_account_ledger",
+       "get_agent_activity",
+       "get_pending_reviews",
+       "get_reporting_pack",
+       "get_unreviewed_agent_entries",
+       "get_voucher",
+       "list_accounts",
+       "list_exceptions",
+       "list_vouchers",
+       "propose_entry_from_document",
+       "raise_exception",
+       "resolve_exception",
+       "reverse_voucher",
+       "submit_voucher",
+       "void_voucher",
+       "whoami"
+      ],
+      "url": "/mcp/finance-manager/"
+     },
+     {
+      "account_scope": [],
+      "can_prepare": false,
+      "can_review": true,
+      "position": "CPA_ADVISOR",
+      "principal_key": "cpa-griffin",
+      "title": "外部會計師（帳務督導）",
+      "title_en": "External CPA (bookkeeping oversight)",
+      "tool_count": 12,
+      "tools": [
+       "get_account_ledger",
+       "get_agent_activity",
+       "get_pending_reviews",
+       "get_reporting_pack",
+       "get_unreviewed_agent_entries",
+       "get_voucher",
+       "list_accounts",
+       "list_exceptions",
+       "list_vouchers",
+       "raise_exception",
+       "resolve_exception",
+       "whoami"
+      ],
+      "url": "/mcp/cpa-advisor/"
+     },
+     {
+      "account_scope": [],
+      "can_prepare": false,
+      "can_review": false,
+      "position": "FOUNDER_DIRECTOR",
+      "principal_key": "founder-director-01",
+      "title": "創辦人／董事（人）",
+      "title_en": "Founder / Director (human)",
+      "tool_count": 10,
+      "tools": [
+       "get_account_ledger",
+       "get_agent_activity",
+       "get_reporting_pack",
+       "get_unreviewed_agent_entries",
+       "get_voucher",
+       "list_accounts",
+       "list_exceptions",
+       "list_vouchers",
+       "resolve_exception",
+       "whoami"
+      ],
+      "url": "/mcp/founder-director/"
+     },
+     {
+      "account_scope": [],
+      "can_prepare": false,
+      "can_review": false,
+      "position": "AUDITOR_READONLY",
+      "principal_key": "auditor-readonly-01",
+      "title": "審計（唯讀）",
+      "title_en": "Auditor (read-only)",
+      "tool_count": 6,
+      "tools": [
+       "get_account_ledger",
+       "get_reporting_pack",
+       "get_voucher",
+       "list_accounts",
+       "list_vouchers",
+       "whoami"
+      ],
+      "url": "/mcp/auditor-readonly/"
+     }
+    ]
+   }
+  },
+  {
+   "name": "d cpa company file",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "app_platform": "darwin",
+    "engine": "SQLite WAL",
+    "exists": true,
+    "file_path": "<path>",
+    "file_size_bytes": "<size>",
+    "file_size_formatted": "<size>",
+    "is_postgres": false,
+    "storage_type": "SQLite WAL (本地開發 / 離線模式)"
+   }
+  },
+  {
+   "name": "d cpa no-human-review other entity",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "entity_code": "CN-OPC-01",
+    "entries": [
+     {
+      "amount": "143000.0000",
+      "basis": "MANUAL",
+      "prepared_by": "system-migration",
+      "requires_human_sampling": true,
+      "reviewed_by": "system-migration",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "amount": "429500.0000",
+      "basis": "MANUAL",
+      "prepared_by": "system-migration",
+      "requires_human_sampling": true,
+      "reviewed_by": "system-migration",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "amount": "18200.0000",
+      "basis": "MANUAL",
+      "prepared_by": "system-migration",
+      "requires_human_sampling": true,
+      "reviewed_by": "system-migration",
+      "voucher_no": "<voucher-no>"
+     }
+    ],
+    "fully_automated_count": 3,
+    "needs_sampling_count": 3
+   }
+  },
+  {
+   "name": "d cpa agent activity limit",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "activity": [],
+    "count": 0
+   }
+  }
+ ]
+}

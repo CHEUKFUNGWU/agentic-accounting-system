@@ -275,14 +275,16 @@ func (s *Store) SaveJournal(ctx context.Context, cmd store.SaveJournalCommand) (
 				return err
 			}
 			result = store.SaveJournalResult{Inserted: true, Revision: 0}
-			return nil
+		} else {
+			revision := current.Revision + 1
+			if err := updateJournal(tx, current, doc, plan, revision); err != nil {
+				return err
+			}
+			result = store.SaveJournalResult{Revision: revision}
 		}
-		revision := current.Revision + 1
-		if err := updateJournal(tx, current, doc, plan, revision); err != nil {
-			return err
-		}
-		result = store.SaveJournalResult{Revision: revision}
-		return nil
+		// The outbox enlistment (BL-26): the caller's events are written in
+		// this transaction, so they commit or roll back with the journal.
+		return insertOutboxEventsTx(tx, cmd.Events, cmd.At)
 	})
 	return result, err
 }
@@ -521,6 +523,22 @@ func (s *Store) PostVoucher(ctx context.Context, cmd store.PostVoucherCommand) (
 		}
 		if err := ensurePeriod(tx, journal.EntityCode, plan.PeriodCode, cmd.PostedAt); err != nil {
 			return err
+		}
+
+		// 6b. The outbox enlistment (BL-26), inside the posting transaction:
+		// the caller's events, then — when PostedEventBy is set — the
+		// journal.posted event the reference published after a seal (the
+		// payload carries the seal). A refused or rolled-back posting leaves
+		// no event behind.
+		if err := insertOutboxEventsTx(tx, cmd.Events, cmd.PostedAt); err != nil {
+			return err
+		}
+		if cmd.PostedEventBy != "" {
+			if err := insertPostedEventTx(tx, journal.JournalID, journal.EntityCode,
+				cmd.PostedEventBy, plan.Result.EntryHash, plan.Result.BlockIndex,
+				plan.Result.Columns, cmd.PostedAt); err != nil {
+				return err
+			}
 		}
 
 		// 7. The committed state back to the caller.

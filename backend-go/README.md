@@ -27,7 +27,7 @@ recorded reason. `shopspring/decimal` may be imported only inside
 
 ```
 cmd/aasd/             composition root (config, wiring, lifespan)
-migrations/           goose SQL migrations, embedded (P2)
+migrations/           goose SQL migrations 0001..0009, embedded (P2)
 fixtures/             golden fixtures + divergences.yaml (expected-divergence registry)
 internal/
   core/money/         exact-decimal value type; Python Decimal parity rules
@@ -44,6 +44,28 @@ internal/
   orchestrator/       durable outbox + dispatcher (P5)
   fixture/            golden-fixture harness + divergence registry
 ```
+
+## Migrations
+
+The goose set is one shared history per dialect; `migrations/README.md` is
+the authority (history table, reconciliation decisions, adoption of an
+existing Python ledger).
+
+| Version | Adds | Surface |
+| --- | --- | --- |
+| 0001..0006 | The rename/additive walk to the frozen Python schema | Fixture-equality: the end state must equal `fixtures/chainparity/python_ledger.db` |
+| 0007 | `command_receipts` (BL-28 idempotency receipts) | NEW behaviour, outside the fixture comparison |
+| 0008 | The six auth tables of `core/auth.py` (P4's credential wall) | NEW behaviour, outside the fixture comparison |
+| 0009 | `outbox_events`, `outbox_deliveries` (BL-26 durable outbox; BL-24 failed deliveries) | NEW behaviour, outside the fixture comparison |
+
+0009's tables are written only by the store adapters: an event is enlisted
+inside the command transaction that causes it (`SaveJournalCommand.Events`,
+`PostVoucherCommand.Events` / `PostedEventBy`), so a rolled-back command
+never leaves an event behind. A database that was never migrated to 0009
+fails closed on the first enlisting command with `store.ErrOutboxTablesMissing`.
+Two columns differ from the P5 design sketch on purpose — the payload column
+is verbatim `json` (not `jsonb`) on PostgreSQL, and events carry a `seq`
+insertion counter; both are recorded in `migrations/README.md`, note 6.
 
 ## Golden fixtures
 

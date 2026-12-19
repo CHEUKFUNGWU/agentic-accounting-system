@@ -33,7 +33,15 @@ type PostingError struct {
 	Message string
 }
 
-func (e *PostingError) Error() string { return e.Kind + ": " + e.Message }
+func (e *PostingError) Error() string {
+	if e.Message == e.Kind {
+		return e.Kind
+	}
+	if len(e.Message) >= len(e.Kind)+2 && e.Message[:len(e.Kind)] == e.Kind && e.Message[len(e.Kind):len(e.Kind)+2] == ": " {
+		return e.Message
+	}
+	return e.Kind + ": " + e.Message
+}
 
 // Reversal and post-path refusal kinds: the message prefixes the reference
 // embeds on its exception strings; fixtures pin the kind, not the text.

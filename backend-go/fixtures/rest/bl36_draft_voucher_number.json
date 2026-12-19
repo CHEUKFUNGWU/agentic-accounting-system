@@ -1,0 +1,166 @@
+{
+ "module": "rest",
+ "case": "bl36_draft_voucher_number",
+ "description": "The voucher number 記-2026-10-0001 is allocated at draft creation, before review, and is consumed even if the draft is voided.",
+ "finding": "BL-36",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "ap-clerk-01",
+   "position_id": "AP_CLERK",
+   "display_name": "AP Clerk Bot (應付會計)",
+   "is_human": false
+  },
+  {
+   "principal_key": "cpa-griffin",
+   "position_id": "CPA_ADVISOR",
+   "display_name": "Griffin (CPA / External Reviewer)",
+   "is_human": true
+  }
+ ],
+ "rules": {
+  "voucher_number": false,
+  "reporting_pack": false,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "v create draft",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "memo": "Draft before review",
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "200.0000",
+      "credit": "0.0000",
+      "memo": "SaaS subscription consumed"
+     },
+     {
+      "account_code": "1420",
+      "debit": "0.0000",
+      "credit": "200.0000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "v vouchers list",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/vouchers?entity_code=AU-OPC-01&status=DRAFT"
+  }
+ ],
+ "expected": [
+  {
+   "name": "v create draft",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-20",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 0,
+     "block_index": null,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Draft before review",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 0,
+     "source_module": "GL_MANUAL",
+     "status": "DRAFT",
+     "submitted_at": null,
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "記-2026-10-0001"
+    }
+   }
+  },
+  {
+   "name": "v vouchers list",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "counts": {
+     "DRAFT": 1
+    },
+    "vouchers": [
+     {
+      "accounting_date": "2026-10-20",
+      "ai_confidence_score": "1.0000",
+      "ai_reasoning_summary": "",
+      "approved_by_principal_key": null,
+      "attachment_count": 0,
+      "block_index": 0,
+      "created_by_principal_key": "ap-clerk-01",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": null,
+      "journal_id": "<uuid>",
+      "line_count": 2,
+      "memo": "Draft before review",
+      "period": "2026-10",
+      "posted_at": null,
+      "prev_entry_hash": null,
+      "reject_reason": null,
+      "reversal_of_journal_id": null,
+      "revision": 0,
+      "source_module": "GL_MANUAL",
+      "status": "DRAFT",
+      "submitted_at": null,
+      "total_credit": "200.0000",
+      "total_debit": "200.0000",
+      "voucher_no": "記-2026-10-0001"
+     }
+    ]
+   }
+  }
+ ]
+}

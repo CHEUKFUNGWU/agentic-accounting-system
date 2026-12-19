@@ -178,6 +178,104 @@ type Store interface {
 	// no PostgreSQL backup either — operators snapshot with pg_dump).
 	Backup(ctx context.Context, targetDir string) (BackupReport, error)
 	Restore(ctx context.Context, backup BackupRef, target RestoreTarget) (RestoreReport, error)
+
+	// P5 — the REST/SSE and orchestrator surface. Every command below is ONE
+	// transaction; timestamps are arguments (unix seconds for the auth
+	// tables, ISO strings elsewhere — the store has no clock). Value types
+	// are in p5.go. Methods that write a NOT NULL created_at column take an
+	// `at string`: the brief's signatures had no clock for those columns.
+
+	// Auth (core/auth.py, api_auth.py, auth_cli.py). The lookups return rows
+	// as stored; password verification, the ACTIVE/is_human checks, session
+	// expiry and CSRF are policy (internal/core/auth, internal/api), never a
+	// WHERE clause.
+	//
+	// ReserveLoginBudget is login's budget reservation over its two buckets
+	// (peer, user): insert-if-absent, then per bucket the conditional
+	// UPDATE of api_auth.login. ErrLoginThrottled (kind LOGIN_THROTTLED)
+	// when an UPDATE touches 0 rows, rolling the whole reservation back.
+	ReserveLoginBudget(ctx context.Context, buckets [2]string, now int64) error
+	PrincipalByKey(ctx context.Context, principalKey string) (Principal, error)
+	PrincipalSecret(ctx context.Context, principalID string) (string, error) // kind PRINCIPAL_SECRET_NOT_FOUND when absent
+	// RecordLoginFailure is login's failure path: the lock escalation once a
+	// bucket carries five failures (locked_until = now + min(900, 30 *
+	// 2**min(failures-5, 5))), then the LOGIN_FAIL event for username.
+	RecordLoginFailure(ctx context.Context, buckets [2]string, username string, now int64) error
+	// CompleteLogin is login's success path (CompleteLoginCommand).
+	CompleteLogin(ctx context.Context, cmd CompleteLoginCommand) (AuthSession, error)
+	SessionByDigest(ctx context.Context, sessionDigest string) (AuthSession, error) // kind SESSION_NOT_FOUND
+	Logout(ctx context.Context, cmd LogoutCommand) error
+	// AppendAuthEvent writes one auth_events row; an empty EventID takes the
+	// model's default uuid4, OccurredAt must be set.
+	AppendAuthEvent(ctx context.Context, ev AuthEvent) error
+	AdminOverview(ctx context.Context, now int64) (AdminOverview, error)
+	// ProvisionPrincipal returns the principal_id; it refuses a position or
+	// kind change and a second password on an existing identity (kind
+	// PROVISION_CONFLICT).
+	ProvisionPrincipal(ctx context.Context, cmd ProvisionPrincipalCommand) (string, error)
+	InsertCredential(ctx context.Context, cred ApiCredential, ev AuthEvent) error
+	RevokeCredential(ctx context.Context, credentialID string, ev AuthEvent) error // kind CREDENTIAL_NOT_FOUND
+	SetPrincipalStatus(ctx context.Context, principalID, status string) error
+	ResetPrincipalSecret(ctx context.Context, principalID, newHash string) error
+	TerminateSessions(ctx context.Context, principalID string, now int64) error
+	SeedPrincipals(ctx context.Context, rows []Principal) error // insert-if-absent by principal_key
+	Principals(ctx context.Context) ([]Principal, error)        // ORDER BY principal_key
+
+	// Monolith workspace (core/monolith.py): the single "monolith" row.
+	EnsureWorkspace(ctx context.Context, initialPayload []byte) (payload []byte, revision int64, err error) // insert-if-absent, returns the stored row
+	LoadWorkspace(ctx context.Context) (payload, receipts []byte, revision int64, err error)
+	SaveWorkspace(ctx context.Context, cmd SaveWorkspaceCommand) (ok bool, err error) // CAS UPDATE … WHERE revision = ExpectedRevision; ok=false when stale
+
+	// Entities / reporting status.
+	Entities(ctx context.Context) ([]Entity, error) // ORDER BY entity_code
+	// SetReportingStatus is set_reporting_status plus, when ev is non-nil,
+	// its outbox event, in one transaction (ev.CreatedAt must be set).
+	SetReportingStatus(ctx context.Context, entityCode, status string, ev *OutboxEvent) error
+
+	// Reference data (core/ledger.py). `at` stamps the row's created_at when
+	// a row is created.
+	UpsertAccount(ctx context.Context, entityCode string, payload ledger.AccountPayload, at string) (ledger.Account, error)
+	ListTaxCodes(ctx context.Context, entityCode string) ([]TaxCode, error)
+	UpsertTaxCode(ctx context.Context, entityCode string, code TaxCode, at string) error
+	ListCounterparties(ctx context.Context, entityCode, counterpartyType string) ([]ledger.Counterparty, error)
+	InsertCounterparty(ctx context.Context, c ledger.Counterparty, at string) error
+	EnsurePeriod(ctx context.Context, entityCode, periodCode, at string) (ledger.Period, error)
+	// InsertEntities is init_seed_data_if_needed: entities plus their legacy
+	// trial-balance rows, only when no entity row exists (otherwise a no-op).
+	InsertEntities(ctx context.Context, entities []Entity, trialBalance map[string][]TrialBalanceRow, at string) error
+
+	// Legacy logs (repository.save_personal_split / save_custom_aje and
+	// their getters). Rows cross as JSON in the reference's dict shapes
+	// (PersonalSplit, CustomAJE); `at` is the row's created_at (the AJE
+	// record's own created_at wins when it carries one).
+	SavePersonalSplit(ctx context.Context, split []byte, at string) error
+	PersonalSplits(ctx context.Context, entityCode string) ([][]byte, error)
+	SaveCustomAJE(ctx context.Context, aje []byte, at string) error
+	CustomAJEs(ctx context.Context, entityCode string) ([][]byte, error)
+
+	// Legacy ingress proposals (BL-28) — ONE transaction each: a receipt
+	// insert-if-absent on the command's ReceiptKey decides replay (the first
+	// stored Outcome comes back with Replayed=true and nothing else is
+	// written); the first execution inserts the journal, the log row, the
+	// optional event and the receipt together.
+	ProposeAJE(ctx context.Context, cmd ProposeAJECommand) (ProposeResult, error)
+	ProposePersonalSplit(ctx context.Context, cmd ProposePersonalSplitCommand) (ProposeResult, error)
+
+	// Outbox (BL-26/BL-24). Events are enlisted inside the command
+	// transaction (SaveJournalCommand.Events, PostVoucherCommand.Events and
+	// PostedEventBy); a command never creates delivery rows itself — only
+	// the orchestrator's EnsureDeliveries does, and its dispatcher works
+	// them through ClaimDueDeliveries and RecordDelivery.
+	EnsureDeliveries(ctx context.Context, targets []DeliveryTarget) (int, error)                                           // insert-if-absent delivery rows for every event matching a target's event_type; returns rows created
+	ClaimDueDeliveries(ctx context.Context, now string, leaseSeconds int, limit int) ([]Delivery, error)                   // one tx: due (next_attempt_at <= now, status PENDING) rows leased by moving next_attempt_at = now+lease
+	RecordDelivery(ctx context.Context, deliveryID string, ok bool, errText string, at string, nextAttemptAt string) error // updates the delivery (DISPATCHED, or PENDING with attempts+1 / FAILED when attempts exhausted) and recomputes the event status per §3.4
+	RecentOutboxEvents(ctx context.Context, limit int) ([]OutboxEventRow, error)                                           // newest first
+
+	// SeedMigrationJournal inserts a POSTED migration voucher and its ledger
+	// lines together, without sealing a chain block (the Python reference's
+	// migrate_entity_core writes these directly at startup). Used only by the
+	// composition bootstrap; ordinary commands use SaveJournal/PostVoucher.
+	SeedMigrationJournal(ctx context.Context, entry voucher.Snapshot, at string) error
 }
 
 // ErrBackupUnsupported reports an adapter without a store-side backup
@@ -197,7 +295,15 @@ type Error struct {
 	Message string
 }
 
-func (e *Error) Error() string { return e.Kind + ": " + e.Message }
+func (e *Error) Error() string {
+	if e.Message == e.Kind {
+		return e.Kind
+	}
+	if len(e.Message) >= len(e.Kind)+2 && e.Message[:len(e.Kind)] == e.Kind && e.Message[len(e.Kind):len(e.Kind)+2] == ": " {
+		return e.Message
+	}
+	return e.Kind + ": " + e.Message
+}
 
 // Store refusal kinds not owned by a pure package.
 const (
@@ -313,6 +419,10 @@ type SaveJournalCommand struct {
 	// dict carries no created_at (the reference's model default evaluates
 	// datetime.now; the store takes time as an argument). ISO 8601.
 	At string
+	// Events are enlisted in the durable outbox (BL-26) inside this
+	// command's transaction: written with the journal, rolled back with it.
+	// An event with an empty CreatedAt takes At.
+	Events []OutboxEvent
 }
 
 // SaveJournalResult reports the row's revision after the commit, so the
@@ -340,6 +450,15 @@ type PostVoucherCommand struct {
 	// PostedAt is the seal timestamp, supplied as an argument (the domain
 	// has no clock). ISO 8601.
 	PostedAt string
+	// Events are enlisted in the durable outbox (BL-26) inside the posting
+	// transaction: an event with an empty CreatedAt takes PostedAt.
+	Events []OutboxEvent
+	// PostedEventBy non-empty makes the adapter write the reference's
+	// journal.posted event after the seal (aggregate_id = the journal id,
+	// payload posted_by / entry_hash / block_index /
+	// trial_balance_columns from the seal); the value is posted_by (the
+	// reviewer's agent name). "" writes none.
+	PostedEventBy string
 }
 
 // PostResult mirrors post_voucher's return dict plus the sealed wire form so

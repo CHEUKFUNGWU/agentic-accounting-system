@@ -1,0 +1,329 @@
+{
+ "module": "rest",
+ "case": "auth_login",
+ "description": "Login, /auth/me, logout, CSRF and Origin gates on a session.",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "cpa-griffin",
+   "position_id": "CPA_ADVISOR",
+   "display_name": "Griffin (CPA / External Reviewer)",
+   "is_human": true
+  }
+ ],
+ "rules": {
+  "voucher_number": false,
+  "reporting_pack": false,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "login disallowed origin",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "headers": {
+    "Origin": "https://evil.example"
+   },
+   "json": {
+    "username": "cpa-griffin",
+    "password": "not-the-password"
+   }
+  },
+  {
+   "name": "login wrong password",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "json": {
+    "username": "cpa-griffin",
+    "password": "not-the-password"
+   }
+  },
+  {
+   "name": "login unknown user",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "json": {
+    "username": "unknown-account",
+    "password": "not-the-password"
+   }
+  },
+  {
+   "name": "login",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "json": {
+    "username": "cpa-griffin",
+    "password": "{password}"
+   },
+   "autologin": false,
+   "capture": {
+    "tok": "$cookie.aas_session"
+   }
+  },
+  {
+   "name": "me",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/auth/me"
+  },
+  {
+   "name": "me again",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/auth/me"
+  },
+  {
+   "name": "logout without csrf",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/auth/logout",
+   "csrf": false
+  },
+  {
+   "name": "logout wrong origin",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/auth/logout",
+   "headers": {
+    "Origin": "https://evil.example"
+   }
+  },
+  {
+   "name": "logout allowed origin",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/auth/logout",
+   "headers": {
+    "Origin": "http://localhost:5173"
+   }
+  },
+  {
+   "name": "me after logout with revoked cookie",
+   "actor": "anonymous",
+   "method": "GET",
+   "path": "/api/v1/auth/me",
+   "headers": {
+    "Cookie": "aas_session={tok}"
+   }
+  },
+  {
+   "name": "login again",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "json": {
+    "username": "cpa-griffin",
+    "password": "{password}"
+   },
+   "autologin": false
+  },
+  {
+   "name": "logout",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/auth/logout"
+  }
+ ],
+ "expected": [
+  {
+   "name": "login disallowed origin",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "ORIGIN_NOT_ALLOWED"
+   }
+  },
+  {
+   "name": "login wrong password",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "Invalid username or password."
+   }
+  },
+  {
+   "name": "login unknown user",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "Invalid username or password."
+   }
+  },
+  {
+   "name": "login",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store",
+    "set-cookie": "aas_session=<token>; httponly; max-age=28800; path=/api/v1; samesite=strict; secure"
+   },
+   "body": {
+    "csrfToken": "<token>",
+    "principal": {
+     "canPrepare": false,
+     "canReadWorkspace": true,
+     "canReview": true,
+     "commands": [
+      "close.checklist",
+      "journal.review",
+      "preferences.update"
+     ],
+     "displayName": "Griffin (CPA / External Reviewer)",
+     "isAdmin": false,
+     "isHuman": true,
+     "positionId": "CPA_ADVISOR",
+     "positionTitle": "External CPA (bookkeeping oversight)",
+     "principalKey": "cpa-griffin"
+    }
+   }
+  },
+  {
+   "name": "me",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "csrfToken": "<token>",
+    "principal": {
+     "canPrepare": false,
+     "canReadWorkspace": true,
+     "canReview": true,
+     "commands": [
+      "close.checklist",
+      "journal.review",
+      "preferences.update"
+     ],
+     "displayName": "Griffin (CPA / External Reviewer)",
+     "isAdmin": false,
+     "isHuman": true,
+     "positionId": "CPA_ADVISOR",
+     "positionTitle": "External CPA (bookkeeping oversight)",
+     "principalKey": "cpa-griffin"
+    }
+   }
+  },
+  {
+   "name": "me again",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "csrfToken": "<token>",
+    "principal": {
+     "canPrepare": false,
+     "canReadWorkspace": true,
+     "canReview": true,
+     "commands": [
+      "close.checklist",
+      "journal.review",
+      "preferences.update"
+     ],
+     "displayName": "Griffin (CPA / External Reviewer)",
+     "isAdmin": false,
+     "isHuman": true,
+     "positionId": "CPA_ADVISOR",
+     "positionTitle": "External CPA (bookkeeping oversight)",
+     "principalKey": "cpa-griffin"
+    }
+   }
+  },
+  {
+   "name": "logout without csrf",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "CSRF_TOKEN_REQUIRED"
+   }
+  },
+  {
+   "name": "logout wrong origin",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "ORIGIN_NOT_ALLOWED"
+   }
+  },
+  {
+   "name": "logout allowed origin",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store",
+    "set-cookie": "aas_session=<token>; expires=<date>; max-age=0; path=/api/v1; samesite=lax"
+   },
+   "body": {
+    "status": "SIGNED_OUT"
+   }
+  },
+  {
+   "name": "me after logout with revoked cookie",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer"
+   },
+   "body": {
+    "detail": "UNAUTHENTICATED"
+   }
+  },
+  {
+   "name": "login again",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store",
+    "set-cookie": "aas_session=<token>; httponly; max-age=28800; path=/api/v1; samesite=strict; secure"
+   },
+   "body": {
+    "csrfToken": "<token>",
+    "principal": {
+     "canPrepare": false,
+     "canReadWorkspace": true,
+     "canReview": true,
+     "commands": [
+      "close.checklist",
+      "journal.review",
+      "preferences.update"
+     ],
+     "displayName": "Griffin (CPA / External Reviewer)",
+     "isAdmin": false,
+     "isHuman": true,
+     "positionId": "CPA_ADVISOR",
+     "positionTitle": "External CPA (bookkeeping oversight)",
+     "principalKey": "cpa-griffin"
+    }
+   }
+  },
+  {
+   "name": "logout",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store",
+    "set-cookie": "aas_session=<token>; expires=<date>; max-age=0; path=/api/v1; samesite=lax"
+   },
+   "body": {
+    "status": "SIGNED_OUT"
+   }
+  }
+ ]
+}

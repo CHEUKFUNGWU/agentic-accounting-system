@@ -1,0 +1,72 @@
+{
+ "module": "rest",
+ "case": "legacy_invalid_period_500",
+ "description": "An unparseable period escapes as an unhandled 500 (text/plain) on the reporting and trial-balance reads; the account ledger answers 404 INVALID_PERIOD.",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "cpa-griffin",
+   "position_id": "CPA_ADVISOR",
+   "display_name": "Griffin (CPA / External Reviewer)",
+   "is_human": true
+  }
+ ],
+ "rules": {
+  "voucher_number": true,
+  "reporting_pack": false,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "reporting invalid period",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/reporting/AU-OPC-01/2026-13"
+  },
+  {
+   "name": "trial-balance invalid period",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/ledger/trial-balance?entity_code=AU-OPC-01&period=2026-13"
+  },
+  {
+   "name": "account ledger invalid period",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/ledger/accounts/1110?entity_code=AU-OPC-01&period=2026-13"
+  }
+ ],
+ "expected": [
+  {
+   "name": "reporting invalid period",
+   "status": 500,
+   "headers": {
+    "content-type": "text/plain; charset=utf-8"
+   },
+   "body": {
+    "$text": "Internal Server Error"
+   }
+  },
+  {
+   "name": "trial-balance invalid period",
+   "status": 500,
+   "headers": {
+    "content-type": "text/plain; charset=utf-8"
+   },
+   "body": {
+    "$text": "Internal Server Error"
+   }
+  },
+  {
+   "name": "account ledger invalid period",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "INVALID_PERIOD: '2026-13'"
+   }
+  }
+ ]
+}

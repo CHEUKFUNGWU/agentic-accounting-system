@@ -1,0 +1,665 @@
+{
+ "module": "rest",
+ "case": "sse_two_frames",
+ "description": "Two frames in publish order: journal.posted then proposal.rejected.",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "cpa-griffin",
+   "position_id": "CPA_ADVISOR",
+   "display_name": "Griffin (CPA / External Reviewer)",
+   "is_human": true
+  },
+  {
+   "principal_key": "ap-clerk-01",
+   "position_id": "AP_CLERK",
+   "display_name": "AP Clerk Bot (應付會計)",
+   "is_human": false
+  }
+ ],
+ "rules": {
+  "voucher_number": true,
+  "reporting_pack": false,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "stream",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/events/stream",
+   "sse": {
+    "frames": 2,
+    "trigger": [
+     {
+      "name": "a create draft",
+      "actor": "ap-clerk-01",
+      "method": "POST",
+      "path": "/api/v1/vouchers",
+      "json": {
+       "entity_code": "AU-OPC-01",
+       "period": "2026-10",
+       "accounting_date": "2026-10-18",
+       "memo": "Posted over SSE",
+       "lines": [
+        {
+         "account_code": "6100",
+         "debit": "200.0000",
+         "credit": "0.0000",
+         "memo": "SaaS subscription consumed"
+        },
+        {
+         "account_code": "1420",
+         "debit": "0.0000",
+         "credit": "200.0000"
+        }
+       ]
+      },
+      "capture": {
+       "jid": "voucher.journal_id"
+      }
+     },
+     {
+      "name": "a attach receipt",
+      "actor": "ap-clerk-01",
+      "method": "POST",
+      "path": "/api/v1/vouchers/{jid}/attachments",
+      "file": {
+       "field": "file",
+       "filename": "receipt.txt",
+       "content_base64": "UkVDRUlQVCBBVS1PUEMtMDEKU2FhUyBzdWJzY3JpcHRpb24gaW52b2ljZSBJTlYtNzAwMgpBbW91bnQgQVVEIDIwMC4wMApUaGFuayB5b3UuCg==",
+       "content_type": "text/plain"
+      }
+     },
+     {
+      "name": "a submit",
+      "actor": "ap-clerk-01",
+      "method": "POST",
+      "path": "/api/v1/vouchers/{jid}/submit",
+      "json": {}
+     },
+     {
+      "name": "b create draft",
+      "actor": "ap-clerk-01",
+      "method": "POST",
+      "path": "/api/v1/vouchers",
+      "json": {
+       "entity_code": "AU-OPC-01",
+       "period": "2026-10",
+       "accounting_date": "2026-10-18",
+       "memo": "Rejected over SSE",
+       "lines": [
+        {
+         "account_code": "6100",
+         "debit": "120.0000",
+         "credit": "0.0000",
+         "memo": "SaaS subscription consumed"
+        },
+        {
+         "account_code": "1420",
+         "debit": "0.0000",
+         "credit": "120.0000"
+        }
+       ]
+      },
+      "capture": {
+       "jidb": "voucher.journal_id"
+      }
+     },
+     {
+      "name": "b attach receipt",
+      "actor": "ap-clerk-01",
+      "method": "POST",
+      "path": "/api/v1/vouchers/{jidb}/attachments",
+      "file": {
+       "field": "file",
+       "filename": "receipt.txt",
+       "content_base64": "UkVDRUlQVCBBVS1PUEMtMDEKU2FhUyBzdWJzY3JpcHRpb24gaW52b2ljZSBJTlYtNzAwMgpBbW91bnQgQVVEIDIwMC4wMApUaGFuayB5b3UuCg==",
+       "content_type": "text/plain"
+      }
+     },
+     {
+      "name": "b submit",
+      "actor": "ap-clerk-01",
+      "method": "POST",
+      "path": "/api/v1/vouchers/{jidb}/submit",
+      "json": {}
+     },
+     {
+      "name": "a approve",
+      "actor": "cpa-griffin",
+      "method": "POST",
+      "path": "/api/v1/vouchers/{jid}/approve",
+      "json": {}
+     },
+     {
+      "name": "b reject",
+      "actor": "cpa-griffin",
+      "method": "POST",
+      "path": "/api/v1/vouchers/{jidb}/reject",
+      "json": {
+       "reason": "Duplicate"
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "expected": [
+  {
+   "name": "a create draft",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-18",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 0,
+     "block_index": null,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Posted over SSE",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 0,
+     "source_module": "GL_MANUAL",
+     "status": "DRAFT",
+     "submitted_at": null,
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "a attach receipt",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "attachment": {
+     "kind": "voucher_attachment",
+     "mime": "text/plain",
+     "name": "receipt.txt",
+     "sha256": "19f0d5e5894bdd7c9d2c794329d36ad4683d12c59e49e338d77dd76cf323af61",
+     "size": 82,
+     "stored_name": "<stored>",
+     "uploaded_at": "2026-10-20T12:00:00+00:00",
+     "uploaded_by": "ap-clerk-01"
+    },
+    "attachment_count": 1,
+    "status": "SUCCESS"
+   }
+  },
+  {
+   "name": "a submit",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-18",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 1,
+     "block_index": 0,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [
+      {
+       "kind": "voucher_attachment",
+       "mime": "text/plain",
+       "name": "receipt.txt",
+       "sha256": "19f0d5e5894bdd7c9d2c794329d36ad4683d12c59e49e338d77dd76cf323af61",
+       "size": 82,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Posted over SSE",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 2,
+     "source_module": "GL_MANUAL",
+     "status": "PENDING_CHECKER",
+     "submitted_at": "2026-10-20T12:00:00Z",
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "b create draft",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-18",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 0,
+     "block_index": null,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "120.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "120.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Rejected over SSE",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 0,
+     "source_module": "GL_MANUAL",
+     "status": "DRAFT",
+     "submitted_at": null,
+     "total_credit": "120.0000",
+     "total_debit": "120.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "b attach receipt",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "attachment": {
+     "kind": "voucher_attachment",
+     "mime": "text/plain",
+     "name": "receipt.txt",
+     "sha256": "19f0d5e5894bdd7c9d2c794329d36ad4683d12c59e49e338d77dd76cf323af61",
+     "size": 82,
+     "stored_name": "<stored>",
+     "uploaded_at": "2026-10-20T12:00:00+00:00",
+     "uploaded_by": "ap-clerk-01"
+    },
+    "attachment_count": 1,
+    "status": "SUCCESS"
+   }
+  },
+  {
+   "name": "b submit",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-18",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 1,
+     "block_index": 0,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [
+      {
+       "kind": "voucher_attachment",
+       "mime": "text/plain",
+       "name": "receipt.txt",
+       "sha256": "19f0d5e5894bdd7c9d2c794329d36ad4683d12c59e49e338d77dd76cf323af61",
+       "size": 82,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "120.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "120.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Rejected over SSE",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 2,
+     "source_module": "GL_MANUAL",
+     "status": "PENDING_CHECKER",
+     "submitted_at": "2026-10-20T12:00:00Z",
+     "total_credit": "120.0000",
+     "total_debit": "120.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "a approve",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "entry_status": "POSTED",
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-18",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": "Griffin (CPA / External Reviewer)",
+     "approved_by_principal_key": "cpa-griffin",
+     "attachment_count": 1,
+     "block_index": 1,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": "<hash>",
+     "evidence_uris": [
+      {
+       "kind": "voucher_attachment",
+       "mime": "text/plain",
+       "name": "receipt.txt",
+       "sha256": "19f0d5e5894bdd7c9d2c794329d36ad4683d12c59e49e338d77dd76cf323af61",
+       "size": 82,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Posted over SSE",
+     "period": "2026-10",
+     "posted_at": "2026-10-20T12:00:00",
+     "prev_entry_hash": "<hash>",
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 3,
+     "source_module": "GL_MANUAL",
+     "status": "POSTED",
+     "submitted_at": "2026-10-20T12:00:00",
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "b reject",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-18",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "REJECTED: Duplicate",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 1,
+     "block_index": 0,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [
+      {
+       "kind": "voucher_attachment",
+       "mime": "text/plain",
+       "name": "receipt.txt",
+       "sha256": "19f0d5e5894bdd7c9d2c794329d36ad4683d12c59e49e338d77dd76cf323af61",
+       "size": 82,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "120.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "120.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Rejected over SSE",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": "Duplicate",
+     "reversal_of_journal_id": null,
+     "revision": 3,
+     "source_module": "GL_MANUAL",
+     "status": "REJECTED",
+     "submitted_at": "2026-10-20T12:00:00",
+     "total_credit": "120.0000",
+     "total_debit": "120.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "stream",
+   "status": 200,
+   "headers": {
+    "content-type": "text/event-stream; charset=utf-8"
+   },
+   "frames": [
+    {
+     "aggregate_id": "<uuid>",
+     "created_at": "2026-10-20T12:00:00+00:00",
+     "entity_code": "AU-OPC-01",
+     "event_id": "<uuid>",
+     "event_type": "journal.posted",
+     "payload": {
+      "block_index": 1,
+      "entry_hash": "<hash>",
+      "posted_by": "Griffin (CPA / External Reviewer)",
+      "trial_balance_columns": "period_op"
+     },
+     "status": "<outbox-status>"
+    },
+    {
+     "aggregate_id": "<uuid>",
+     "created_at": "2026-10-20T12:00:00+00:00",
+     "entity_code": "AU-OPC-01",
+     "event_id": "<uuid>",
+     "event_type": "proposal.rejected",
+     "payload": {
+      "reason": "Duplicate",
+      "rejected_by": "Griffin (CPA / External Reviewer)"
+     },
+     "status": "PENDING"
+    }
+   ]
+  }
+ ]
+}

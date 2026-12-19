@@ -1,0 +1,634 @@
+{
+ "module": "rest",
+ "case": "vouchers_flow_refusals",
+ "description": "Structural, scope, state and ownership refusals of the voucher path.",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "ap-clerk-01",
+   "position_id": "AP_CLERK",
+   "display_name": "AP Clerk Bot (應付會計)",
+   "is_human": false
+  },
+  {
+   "principal_key": "bookkeeper-maker-01",
+   "position_id": "AP_CLERK",
+   "display_name": "bookkeeper-and-split-agent",
+   "is_human": false
+  },
+  {
+   "principal_key": "cpa-griffin",
+   "position_id": "CPA_ADVISOR",
+   "display_name": "Griffin (CPA / External Reviewer)",
+   "is_human": true
+  }
+ ],
+ "rules": {
+  "voucher_number": true,
+  "reporting_pack": false,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "unbalanced",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "100.0000",
+      "credit": "0.0000",
+      "memo": "SaaS subscription consumed"
+     },
+     {
+      "account_code": "1420",
+      "debit": "0.0000",
+      "credit": "99.0000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "single line",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "10.0000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "negative amount",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "-10.0000"
+     },
+     {
+      "account_code": "1420",
+      "credit": "10.0000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "debit and credit on one line",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "10.0000",
+      "credit": "10.0000"
+     },
+     {
+      "account_code": "1420",
+      "credit": "10.0000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "zero line",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "0.0000"
+     },
+     {
+      "account_code": "1420",
+      "credit": "0.0000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "unknown account",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": [
+     {
+      "account_code": "9999",
+      "debit": "10.0000"
+     },
+     {
+      "account_code": "1420",
+      "credit": "10.0000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "out of scope account",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": [
+     {
+      "account_code": "2190",
+      "debit": "10.0000"
+     },
+     {
+      "account_code": "1420",
+      "credit": "10.0000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "unknown entity",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "entity_code": "XX-00",
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "200.0000",
+      "credit": "0.0000",
+      "memo": "SaaS subscription consumed"
+     },
+     {
+      "account_code": "1420",
+      "debit": "0.0000",
+      "credit": "200.0000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "bad date format",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "accounting_date": "10/20/2026",
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "200.0000",
+      "credit": "0.0000",
+      "memo": "SaaS subscription consumed"
+     },
+     {
+      "account_code": "1420",
+      "debit": "0.0000",
+      "credit": "200.0000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "control account draft",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "memo": "Accrual",
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "10.0000"
+     },
+     {
+      "account_code": "2110",
+      "credit": "10.0000"
+     }
+    ]
+   },
+   "capture": {
+    "ctrl": "voucher.journal_id"
+   }
+  },
+  {
+   "name": "v create draft",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "entity_code": "AU-OPC-01",
+    "period": "2026-10",
+    "accounting_date": "2026-10-18",
+    "memo": "Target for ownership refusals",
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "200.0000",
+      "credit": "0.0000",
+      "memo": "SaaS subscription consumed"
+     },
+     {
+      "account_code": "1420",
+      "debit": "0.0000",
+      "credit": "200.0000"
+     }
+    ]
+   },
+   "capture": {
+    "jid": "voucher.journal_id"
+   }
+  },
+  {
+   "name": "v attach receipt",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/attachments",
+   "file": {
+    "field": "file",
+    "filename": "receipt.txt",
+    "content_base64": "UkVDRUlQVCBBVS1PUEMtMDEKU2FhUyBzdWJzY3JpcHRpb24gaW52b2ljZSBJTlYtNzAwMgpBbW91bnQgQVVEIDIwMC4wMApUaGFuayB5b3UuCg==",
+    "content_type": "text/plain"
+   }
+  },
+  {
+   "name": "control account submit refused",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{ctrl}/submit",
+   "json": {}
+  },
+  {
+   "name": "edit by other ap identity",
+   "actor": "bookkeeper-maker-01",
+   "method": "PUT",
+   "path": "/api/v1/vouchers/{jid}",
+   "json": {
+    "memo": "hijack"
+   }
+  },
+  {
+   "name": "submit by other ap identity",
+   "actor": "bookkeeper-maker-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/submit",
+   "json": {}
+  },
+  {
+   "name": "void by other ap identity",
+   "actor": "bookkeeper-maker-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/void",
+   "json": {
+    "reason": "hijack"
+   }
+  },
+  {
+   "name": "reverse a draft",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/reverse",
+   "json": {
+    "reason": "nope"
+   }
+  },
+  {
+   "name": "voucher not found",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/vouchers/00000000-0000-0000-0000-000000000000"
+  },
+  {
+   "name": "submit not found",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/00000000-0000-0000-0000-000000000000/submit",
+   "json": {}
+  }
+ ],
+ "expected": [
+  {
+   "name": "unbalanced",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "借貸不平衡：借方 100.0000，貸方 99.0000，差額 1.0000。"
+   }
+  },
+  {
+   "name": "single line",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "分錄至少要兩行（一借一貸）。"
+   }
+  },
+  {
+   "name": "negative amount",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "第 1 行金額不可為負數；貸方請填在貸方欄。"
+   }
+  },
+  {
+   "name": "debit and credit on one line",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "第 1 行同時有借方與貸方金額，請拆成兩行。"
+   }
+  },
+  {
+   "name": "zero line",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "第 1 行沒有金額。"
+   }
+  },
+  {
+   "name": "unknown account",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "ACCOUNT_OUT_OF_SCOPE"
+   }
+  },
+  {
+   "name": "out of scope account",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "ACCOUNT_OUT_OF_SCOPE"
+   }
+  },
+  {
+   "name": "unknown entity",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "COA_MISSING_ACCOUNT: 科目 6100, 1420 不存在於科目表。"
+   }
+  },
+  {
+   "name": "bad date format",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "INVALID_ACCOUNTING_DATE: '10/20/2026' must be YYYY-MM-DD."
+   }
+  },
+  {
+   "name": "control account draft",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-20",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 0,
+     "block_index": null,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "10.0000",
+       "line_number": 1,
+       "memo": "",
+       "tax_code": ""
+      },
+      {
+       "account_code": "2110",
+       "account_name": "Accounts Payable & Accrued Expenses (應付賬款及應計費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "10.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Accrual",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 0,
+     "source_module": "GL_MANUAL",
+     "status": "DRAFT",
+     "submitted_at": null,
+     "total_credit": "10.0000",
+     "total_debit": "10.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "v create draft",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-18",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 0,
+     "block_index": null,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Target for ownership refusals",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 0,
+     "source_module": "GL_MANUAL",
+     "status": "DRAFT",
+     "submitted_at": null,
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "v attach receipt",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "attachment": {
+     "kind": "voucher_attachment",
+     "mime": "text/plain",
+     "name": "receipt.txt",
+     "sha256": "19f0d5e5894bdd7c9d2c794329d36ad4683d12c59e49e338d77dd76cf323af61",
+     "size": 82,
+     "stored_name": "<stored>",
+     "uploaded_at": "2026-10-20T12:00:00+00:00",
+     "uploaded_by": "ap-clerk-01"
+    },
+    "attachment_count": 1,
+    "status": "SUCCESS"
+   }
+  },
+  {
+   "name": "control account submit refused",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "EVIDENCE_REQUIRED_VIOLATION: Every agentic journal proposal must include at least one immutable evidence URI."
+   }
+  },
+  {
+   "name": "edit by other ap identity",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "NOT_YOUR_VOUCHER"
+   }
+  },
+  {
+   "name": "submit by other ap identity",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "NOT_YOUR_VOUCHER"
+   }
+  },
+  {
+   "name": "void by other ap identity",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "NOT_YOUR_VOUCHER: 只能作廢自己編制的憑證（這張由 ap-clerk-01 編制）。"
+   }
+  },
+  {
+   "name": "reverse a draft",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "CANNOT_REVERSE: 只有已過賬憑證可以沖銷（目前 DRAFT）。"
+   }
+  },
+  {
+   "name": "voucher not found",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "VOUCHER_NOT_FOUND: '00000000-0000-0000-0000-000000000000'"
+   }
+  },
+  {
+   "name": "submit not found",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "VOUCHER_NOT_FOUND: '00000000-0000-0000-0000-000000000000'"
+   }
+  }
+ ]
+}
