@@ -1,6 +1,6 @@
 # REQ-0035 P2 phase evidence: the storage seam
 
-Date: 2026-10-31. Phase evidence for [ADR-0002 §3 P2](../03-planning/adr-0002-backend-golang-migration.md), continuing [P1](2026-10-31-req-0035-p1-phase-evidence.md) under the [work order](../05-requirements/req-0035-backend-go-migration/work-order.md). Branch `req-0035/p0-scaffold`; P2 commits 636bb2a (store seam, migrations 0001–0007, dual-DB suite) and 0840c46 (three-axis review fixes). Not a release approval; formal status stays in the [requirement pool](../04-requirement-pool/requirement-pool.md).
+Date: 2026-10-31. Phase evidence for [ADR-0002 §3 P2](../03-planning/adr-0002-backend-golang-migration.md), continuing [P1](2026-10-31-req-0035-p1-phase-evidence.md) under the [work order](../05-requirements/req-0035-backend-go-migration/work-order.md). Executed on local branch `req-0035/p0-scaffold` in worktree `../aas-req-0035`; pushed as PR #3, branch `req-0035/p2` — its commits reach `main` with PR #5, branch `req-0035/p4`; P2 commits 636bb2a (store seam, migrations 0001–0007, dual-DB suite), 0840c46 (three-axis review fixes) and the P2 completion commit carrying this record. Not a release approval; formal status stays in the [requirement pool](../04-requirement-pool/requirement-pool.md).
 
 ## Gate (ADR-0002 §3 P2)
 

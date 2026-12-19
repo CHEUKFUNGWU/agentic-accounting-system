@@ -1,6 +1,6 @@
 # REQ-0035 P3 phase evidence: the full reporting pack and its lock
 
-Date: 2026-10-31. Phase evidence for [ADR-0002 §3 P3](../03-planning/adr-0002-backend-golang-migration.md) — "reporting 三表產生、鎖定與簽章 pack;閘門:與 Python 輸出 golden 一致,簽章 pack 位元組相同" — continuing [P2](2026-10-31-req-0035-p2-phase-evidence.md) under the [work order](../05-requirements/req-0035-backend-go-migration/work-order.md). Branch `req-0035/p0-scaffold`; P3 commits 38e54b7 (pack port, lock decision, 13 fixtures), 7319ea9 (three-axis fixes), and the completion commit carrying this record. Not a release approval; formal status stays in the [requirement pool](../04-requirement-pool/requirement-pool.md).
+Date: 2026-10-31. Phase evidence for [ADR-0002 §3 P3](../03-planning/adr-0002-backend-golang-migration.md) — "reporting 三表產生、鎖定與簽章 pack;閘門:與 Python 輸出 golden 一致,簽章 pack 位元組相同" — continuing [P2](2026-10-31-req-0035-p2-phase-evidence.md) under the [work order](../05-requirements/req-0035-backend-go-migration/work-order.md). Executed on local branch `req-0035/p0-scaffold`; pushed as PR #5, branch `req-0035/p4` (carrying P2–P4); P3 commits 38e54b7 (pack port, lock decision, 13 fixtures), 7319ea9 (three-axis fixes), and the completion commit carrying this record. Not a release approval; formal status stays in the [requirement pool](../04-requirement-pool/requirement-pool.md).
 
 ## Gate (ADR-0002 §3 P3)
 
