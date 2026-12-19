@@ -41,6 +41,7 @@ internal/
                       aas1. credential wall with argon2 verification, the
                       exposure matrix and per-call audit (P4, delivered)
   api/                REST/SSE adapters (P5)
+  app/                application services composed by the composition root
   orchestrator/       durable outbox + dispatcher (P5)
   fixture/            golden-fixture harness + divergence registry
 ```
