@@ -54,7 +54,7 @@ import asyncio
 import json
 import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -64,22 +64,22 @@ os.environ.pop("DATABASE_URL", None)
 DATA_DIR = tempfile.mkdtemp(prefix="mcp-fixture-")
 os.environ["AGENTIC_ACCOUNTING_DATA_DIR"] = DATA_DIR
 
-from app.core.db import (  # noqa: E402  (imports must follow the env setup)
+from app.core.auth import (
+    ApiCredentialModel,
+    AuthEventModel,
+    PrincipalModel,
+    digest,
+)
+from app.core.db import (
     ChartOfAccountsModel,
     JournalEntryModel,
     JournalLineModel,
     MCPAuditLogModel,
     db_manager,
 )
-from app.core.auth import (  # noqa: E402
-    ApiCredentialModel,
-    AuthEventModel,
-    PrincipalModel,
-    digest,
-)
-from app.core.repository import repo  # noqa: E402
-from app.core.positions import POSITIONS  # noqa: E402
-from app.mcp_roles import PositionSession, _session_var, build_role_server  # noqa: E402
+from app.core.positions import POSITIONS
+from app.core.repository import repo
+from app.mcp_roles import PositionSession, _session_var, build_role_server
 
 ENTITY = "AU-OPC-01"
 PERIOD = "2026-10"
@@ -104,7 +104,7 @@ def token_for(key: str) -> str:
     return f"aas1.test-{key}"
 
 
-NOW = datetime(2026, 10, 1, 0, 0, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 10, 1, 0, 0, 0, tzinfo=UTC)
 
 
 def iso(dt: datetime) -> str:
@@ -195,7 +195,7 @@ def journal_line(line_id, journal_id, no, code, name, dr, cr, date):
         "business_use_pct": "1.0000",
         "statement_ref": "TB",
         "memo": "fixture line",
-        "created_at": iso(datetime(2026, 10, 15, 0, 0, 0, tzinfo=timezone.utc)),
+        "created_at": iso(datetime(2026, 10, 15, 0, 0, 0, tzinfo=UTC)),
     }
 
 
@@ -312,8 +312,8 @@ def posted_row(journal_id, voucher_no, status, prepared_by, approved_by, date, m
         "basis": "RECURRING",
         "entry_layer": "OPERATIONAL",
         "reject_reason": None,
-        "submitted_at": iso(datetime(2026, 10, 5, 10, 0, 0, tzinfo=timezone.utc)),
-        "posted_at": iso(datetime(2026, 10, 5, 12, 0, 0, tzinfo=timezone.utc)),
+        "submitted_at": iso(datetime(2026, 10, 5, 10, 0, 0, tzinfo=UTC)),
+        "posted_at": iso(datetime(2026, 10, 5, 12, 0, 0, tzinfo=UTC)),
         "entry_hash": entry_hash,
         "prev_entry_hash": "GENESIS_BLOCK_0000000000000000000000000000000000000000000000000000000000" if block == 1 else "aa5108e7bd9d4b4a0c2f6c3f1e8d7b6a5f4e3d2c1b0a99887766554433221100",
         "block_index": block,
@@ -357,7 +357,7 @@ AUDIT_ROWS = [
         "tool": "list_vouchers", "outcome": "OK", "error_code": None, "error_message": None,
         "entity_code": ENTITY, "journal_id": None,
         "params_json": json.dumps({"entity_code": ENTITY}), "document_sha256s": "[]",
-        "duration_ms": 12, "created_at": iso(datetime(2026, 10, 1, 8, 0, 0, tzinfo=timezone.utc)),
+        "duration_ms": 12, "created_at": iso(datetime(2026, 10, 1, 8, 0, 0, tzinfo=UTC)),
     },
     {
         "log_id": "log-b", "position": "AP_CLERK", "principal_key": "ap-clerk-01",
@@ -365,7 +365,7 @@ AUDIT_ROWS = [
         "error_message": "ACCOUNT_OUT_OF_SCOPE: 1110 不在 應付會計 的負責範圍。",
         "entity_code": ENTITY, "journal_id": None,
         "params_json": json.dumps({"account_code": "1110"}), "document_sha256s": "[]",
-        "duration_ms": 7, "created_at": iso(datetime(2026, 10, 1, 9, 0, 0, tzinfo=timezone.utc)),
+        "duration_ms": 7, "created_at": iso(datetime(2026, 10, 1, 9, 0, 0, tzinfo=UTC)),
     },
 ]
 
@@ -375,7 +375,7 @@ EXCEPTIONS = [
         "subject": "無法判斷的費用", "detail": "vendor unknown",
         "raised_by_principal_key": "ap-clerk-01", "raised_by_position": "AP_CLERK",
         "status": "OPEN", "resolved_by_principal_key": None, "resolution_note": None,
-        "created_at": iso(datetime(2026, 10, 2, 10, 0, 0, tzinfo=timezone.utc)),
+        "created_at": iso(datetime(2026, 10, 2, 10, 0, 0, tzinfo=UTC)),
         "resolved_at": None,
     },
     {
@@ -384,8 +384,8 @@ EXCEPTIONS = [
         "raised_by_principal_key": "cashier-01", "raised_by_position": "CASHIER",
         "status": "RESOLVED", "resolved_by_principal_key": "finance-manager-01",
         "resolution_note": "已按 AUD 入帳",
-        "created_at": iso(datetime(2026, 10, 3, 10, 0, 0, tzinfo=timezone.utc)),
-        "resolved_at": iso(datetime(2026, 10, 4, 10, 0, 0, tzinfo=timezone.utc)),
+        "created_at": iso(datetime(2026, 10, 3, 10, 0, 0, tzinfo=UTC)),
+        "resolved_at": iso(datetime(2026, 10, 4, 10, 0, 0, tzinfo=UTC)),
     },
 ]
 
@@ -470,7 +470,7 @@ async def seed_state() -> None:
                 is_control_account=fs in {"AR", "AP_ACCRUAL", "INVENTORY", "FIXED_ASSET", "TAX_PAYABLE", "DIRECTOR_LOAN"},
                 allow_manual_je=True, tax_code_default=None, is_active=True,
                 effective_from=None, effective_to=None,
-                created_at=datetime(2026, 10, 1, 0, 0, 0, tzinfo=timezone.utc),
+                created_at=datetime(2026, 10, 1, 0, 0, 0, tzinfo=UTC),
             ))
         for row in DRAFTS:
             draft = dict(row)
@@ -584,7 +584,7 @@ async def capture() -> None:
                 else:
                     text = json.dumps(result, ensure_ascii=False, indent=2)
                 is_error = False
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 # base.py's tool.run wraps EVERY exception (ToolError
                 # included) as "Error executing tool <name>: ..." before the
                 # protocol turns it into an isError result — the raised text
