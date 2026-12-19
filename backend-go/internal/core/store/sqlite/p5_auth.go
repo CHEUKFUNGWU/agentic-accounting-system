@@ -289,7 +289,7 @@ func (s *Store) AdminOverview(ctx context.Context, now int64) (store.AdminOvervi
 	// The reference orders by occurred_at only; ties keep the database's
 	// order, exactly as the reference's query does.
 	rows, err = s.db.QueryContext(ctx, `SELECT `+strings.Join(store.AuthEventColumns, ", ")+`
-		FROM auth_events ORDER BY occurred_at DESC LIMIT 100`)
+		FROM auth_events ORDER BY occurred_at DESC, rowid DESC LIMIT 100`)
 	if err != nil {
 		return store.AdminOverview{}, fmt.Errorf("sqlite: overview events: %w", err)
 	}

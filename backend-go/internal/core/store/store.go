@@ -423,6 +423,19 @@ type SaveJournalCommand struct {
 	// command's transaction: written with the journal, rolled back with it.
 	// An event with an empty CreatedAt takes At.
 	Events []OutboxEvent
+	// Receipt, when set, makes this save idempotent (BL-28): the
+	// principal/entity/payload receipt is inserted in the same transaction.
+	// A present receipt replays its stored outcome and writes nothing.
+	Receipt *SaveReceipt
+}
+
+// SaveReceipt is the idempotency receipt a SaveJournal transaction carries
+// (BL-28). Outcome is the compact JSON the caller receives on replay; the
+// caller constructs it before the save so receipt and journal commit
+// together.
+type SaveReceipt struct {
+	Key     ReceiptKey
+	Outcome []byte
 }
 
 // SaveJournalResult reports the row's revision after the commit, so the
@@ -432,6 +445,10 @@ type SaveJournalResult struct {
 	Inserted bool
 	// Revision is the row's revision after the write.
 	Revision int64
+	// Replayed is true when a matching receipt already existed; Outcome is
+	// the first execution's stored outcome and no journal was written.
+	Replayed bool
+	Outcome  []byte
 }
 
 // PostVoucherCommand is the whole posting transaction's input: the voucher to

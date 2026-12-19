@@ -326,3 +326,89 @@ func testP5Proposals(t *testing.T, newStore func(t *testing.T) store.Store) {
 		t.Fatalf("race receipt = %+v (err %v)", receipt, err)
 	}
 }
+
+// testP5JournalReceipt pins the BL-28 receipt on the REST voucher-create
+// save path: SaveJournal writes the principal/entity/payload receipt in the
+// same transaction as the draft. A replay returns the FIRST outcome and
+// creates no second journal; a concurrent same-key race yields one journal.
+func testP5JournalReceipt(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, hooks := open(t, newStore)
+	mustSeed(t, hooks, "E1")
+	at := p5At
+	key := store.ReceiptKey{PrincipalKey: "ap-clerk-01", EntityCode: "E1", PayloadHash: sha256Hex([]byte(`{"memo":"REST replay"}`))}
+	outcome := []byte(`{"journal_id":"JV-R1"}`)
+
+	res, err := st.SaveJournal(ctx, store.SaveJournalCommand{
+		Entry: draftSnapshot("JV-R1", "E1", "2026-10-28", "AUD", "1800.0000"), At: at,
+		Receipt: &store.SaveReceipt{Key: key, Outcome: outcome},
+	})
+	if err != nil {
+		t.Fatalf("first save: %v", err)
+	}
+	if res.Replayed || res.Revision != 0 {
+		t.Fatalf("first save = %+v, want inserted revision 0", res)
+	}
+	// The retry carries different entry bytes under the same key (a
+	// replayed HTTP request constructs a fresh id); the receipt still decides.
+	freshOutcome := []byte(`{"journal_id":"JV-R2"}`)
+	res, err = st.SaveJournal(ctx, store.SaveJournalCommand{
+		Entry: draftSnapshot("JV-R2", "E1", "2026-10-28", "AUD", "1800.0000"), At: at,
+		Receipt: &store.SaveReceipt{Key: key, Outcome: freshOutcome},
+	})
+	if err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	if !res.Replayed || string(res.Outcome) != string(outcome) || res.Revision != 0 {
+		t.Fatalf("replay = %+v, want replayed first outcome", res)
+	}
+	if _, err := st.Journal(ctx, "JV-R2"); store.KindOf(err) != store.KindVoucherNotFound {
+		t.Fatalf("replay created JV-R2: %v", err)
+	}
+	if _, err := st.Journal(ctx, "JV-R1"); err != nil {
+		t.Fatalf("first journal missing: %v", err)
+	}
+	// A concurrent same-key pair: exactly one writes, the other replays.
+	raceKey := store.ReceiptKey{PrincipalKey: "ap-clerk-01", EntityCode: "E1", PayloadHash: sha256Hex([]byte(`{"memo":"race"}`))}
+	type result struct {
+		id  string
+		res store.SaveJournalResult
+		err error
+	}
+	ch := make(chan result, 2)
+	for i, id := range []string{"JV-R3", "JV-R4"} {
+		go func(i int, id string) {
+			r, err := st.SaveJournal(ctx, store.SaveJournalCommand{
+				Entry: draftSnapshot(id, "E1", "2026-10-28", "AUD", "1800.0000"), At: at,
+				Receipt: &store.SaveReceipt{Key: raceKey, Outcome: []byte(fmt.Sprintf(`{"journal_id":"%s"}`, id))},
+			})
+			ch <- result{id: id, res: r, err: err}
+		}(i, id)
+	}
+	inserted, replayed := 0, 0
+	for i := 0; i < 2; i++ {
+		r := <-ch
+		if r.err != nil {
+			t.Fatalf("race save %s: %v", r.id, r.err)
+		}
+		if r.res.Replayed {
+			replayed++
+		} else {
+			inserted++
+		}
+	}
+	if inserted != 1 || replayed != 1 {
+		t.Fatalf("race outcomes inserted/replayed = %d/%d, want 1/1", inserted, replayed)
+	}
+	for _, id := range []string{"JV-R3", "JV-R4"} {
+		_, err := st.Journal(ctx, id)
+		if err == nil {
+			inserted++
+		} else if store.KindOf(err) != store.KindVoucherNotFound {
+			t.Fatalf("race journal %s: %v", id, err)
+		}
+	}
+	if inserted != 2 {
+		t.Fatalf("race wrote %d journals after the initial one, want exactly 1", inserted-1)
+	}
+}

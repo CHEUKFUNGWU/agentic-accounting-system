@@ -19,7 +19,10 @@ import (
 )
 
 func (s *Server) handleListDocuments(w http.ResponseWriter, r *http.Request) {
-	entity := r.URL.Query().Get("entity_code")
+	entity, ok := requiredQuery(w, r, "entity_code")
+	if !ok {
+		return
+	}
 	status := r.URL.Query().Get("status")
 	rows, err := s.deps.Store.Documents(r.Context(), store.DocumentsQuery{EntityCode: entity, Status: status})
 	if err != nil {

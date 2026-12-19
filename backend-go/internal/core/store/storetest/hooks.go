@@ -77,6 +77,7 @@ func RunSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 	t.Run("P5ReferenceData", func(t *testing.T) { testP5ReferenceData(t, newStore) })
 	t.Run("P5LegacyLogs", func(t *testing.T) { testP5LegacyLogs(t, newStore) })
 	t.Run("P5Proposals", func(t *testing.T) { testP5Proposals(t, newStore) })
+	t.Run("P5JournalReceipt", func(t *testing.T) { testP5JournalReceipt(t, newStore) })
 	t.Run("P5OutboxEnlistment", func(t *testing.T) { testP5OutboxEnlistment(t, newStore) })
 	t.Run("P5OutboxDeliveryLifecycle", func(t *testing.T) { testP5OutboxDeliveryLifecycle(t, newStore) })
 	t.Run("P5OutboxClaimRace", func(t *testing.T) { testP5OutboxClaimRace(t, newStore) })

@@ -5,11 +5,11 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -27,12 +27,8 @@ type Dependencies struct {
 	NewID        func() string
 	EvidenceRoot string
 	DBPath       string
-	// Settle drains asynchronous outbox work after a request (the fixture
-	// harness hook). Nil means no async dispatcher is attached.
-	Settle func(ctx context.Context) error
-	// Close releases server-owned resources before a restart segment.
-	Close func(ctx context.Context) error
 	// Orchestrator dispatches committed outbox deliveries after mutations.
+	// The composition root wires it (nil means no dispatcher attached).
 	Orchestrator *orchestrator.Orchestrator
 }
 
@@ -55,24 +51,53 @@ func (d *Dependencies) newID() string {
 type Server struct {
 	deps *Dependencies
 	mux  *chi.Mux
-	// journalCache mirrors mcp_server.JOURNAL_LEDGER: only journals that went
-	// through the legacy/review service are listed by /ledger/journals.
-	journalCache map[string]map[string]any
+	// journalCache mirrors mcp_server.JOURNAL_LEDGER. It is hydrated once at
+	// process start (before fresh seed writes) and then updated only by the
+	// review/legacy paths that mutate Python's cache; order mirrors the
+	// dict's insertion order.
+	journalMu    sync.RWMutex
+	journalCache map[string]any
+	journalOrder []string
 }
 
 func New(d *Dependencies) *Server {
-	if d.Orchestrator == nil && d.Store != nil {
-		d.Orchestrator = orchestrator.New(d.Store, orchestrator.Options{Now: d.now})
-	}
-	s := &Server{deps: d, mux: chi.NewRouter(), journalCache: map[string]map[string]any{}}
+	s := &Server{deps: d, mux: chi.NewRouter(), journalCache: map[string]any{}}
 	s.routes()
 	return s
+}
+
+// HydrateJournals is sync_state_from_db's journal half: it loads the
+// journals already in the database into the wire cache once at process
+// start. Composition order matters: on a brand-new store it runs before
+// the seed's migration journals are written (the reference syncs before
+// migrate_entity_core), while a restart over an existing store sees them.
+func (s *Server) HydrateJournals(ctx context.Context) error {
+	rows, err := s.deps.Store.Journals(ctx, store.JournalsQuery{})
+	if err != nil {
+		return err
+	}
+	s.journalMu.Lock()
+	defer s.journalMu.Unlock()
+	for _, snap := range rows {
+		var id string
+		if v, ok := snap["journal_id"]; ok {
+			_ = json.Unmarshal(v, &id)
+		}
+		if id == "" {
+			continue
+		}
+		if _, exists := s.journalCache[id]; !exists {
+			s.journalOrder = append(s.journalOrder, id)
+		}
+		s.journalCache[id] = snapshotToMap(map[string]json.RawMessage(snap))
+	}
+	return nil
 }
 
 // Handler returns the HTTP surface with auth and API access policy wrapped
 // around the router. Unknown /api/v1 paths keep FastAPI's 404 shape.
 func (s *Server) Handler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ow := &noStoreWriter{ResponseWriter: w, path: r.URL.Path}
 		if strings.HasPrefix(r.URL.Path, "/api/v1/") && r.URL.Path != "/api/v1/auth/login" {
 			if !s.routeExists(r) {
@@ -95,6 +120,45 @@ func (s *Server) Handler() http.Handler {
 			_, _ = s.deps.Orchestrator.DispatchOnce(r.Context())
 		}
 	})
+	// CORS mirrors the reference's CORSMiddleware (credentials on, explicit
+	// allowed origins, wildcard methods/headers). Preflight answers before the
+	// auth wall, so a browser can call the cross-origin API with cookies.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		allowed := origin != "" && allowedOrigins()[origin]
+		if origin != "" && r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+			if !allowed {
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte("Disallowed CORS origin"))
+				return
+			}
+			setCORSHeaders(w, origin, true, r)
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if allowed {
+			setCORSHeaders(w, origin, false, r)
+		}
+		inner.ServeHTTP(w, r)
+	})
+}
+
+func setCORSHeaders(w http.ResponseWriter, origin string, preflight bool, r *http.Request) {
+	h := w.Header()
+	h.Set("Access-Control-Allow-Origin", origin)
+	h.Set("Access-Control-Allow-Credentials", "true")
+	h.Add("Vary", "Origin")
+	if preflight {
+		h.Set("Access-Control-Allow-Methods", "DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT")
+		if reqHeaders := r.Header.Get("Access-Control-Request-Headers"); reqHeaders != "" {
+			h.Set("Access-Control-Allow-Headers", reqHeaders)
+		} else {
+			h.Set("Access-Control-Allow-Headers", "*")
+		}
+		h.Add("Vary", "Access-Control-Request-Method")
+		h.Add("Vary", "Access-Control-Request-Headers")
+	}
 }
 
 // noStoreWriter stamps Cache-Control: no-store on successful /api/v1
@@ -102,11 +166,23 @@ func (s *Server) Handler() http.Handler {
 // responses bypass the middleware and carry no such header.
 type noStoreWriter struct {
 	http.ResponseWriter
-	path string
+	path            string
+	skipCacheHeader bool
+}
+
+// skipNoStore marks raw file/stream responses that mirror Starlette's
+// FileResponse/StreamingResponse, which bypass the reference middleware's
+// Cache-Control header. It is internal state, never a wire header.
+func (w *noStoreWriter) skipNoStore() { w.skipCacheHeader = true }
+
+func markSkipNoStore(w http.ResponseWriter) {
+	if sk, ok := w.(interface{ skipNoStore() }); ok {
+		sk.skipNoStore()
+	}
 }
 
 func (w *noStoreWriter) WriteHeader(status int) {
-	if strings.HasPrefix(w.path, "/api/v1/") && status < 400 && w.Header().Get("X-AAS-Skip-No-Store") == "" {
+	if strings.HasPrefix(w.path, "/api/v1/") && status < 400 && !w.skipCacheHeader {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	w.ResponseWriter.WriteHeader(status)
@@ -183,7 +259,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeTextLike(w http.ResponseWriter, status int, contentType string, body []byte) {
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("X-AAS-Skip-No-Store", "1")
+	markSkipNoStore(w)
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
 }
@@ -270,5 +346,3 @@ func (s *Server) dataDir() string {
 	}
 	return filepath.Dir(s.deps.EvidenceRoot)
 }
-
-var _ = fmt.Sprintf

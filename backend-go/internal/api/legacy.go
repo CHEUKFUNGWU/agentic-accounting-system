@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -580,5 +579,3 @@ func oneHundred() money.Money {
 	m, _ := money.Parse("100")
 	return m
 }
-
-var _ = errors.As

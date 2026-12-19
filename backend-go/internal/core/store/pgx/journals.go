@@ -244,6 +244,37 @@ func (s *Store) LedgerLines(ctx context.Context, q store.LedgerLinesQuery) ([]vo
 func (s *Store) SaveJournal(ctx context.Context, cmd store.SaveJournalCommand) (store.SaveJournalResult, error) {
 	var result store.SaveJournalResult
 	err := withWrite(ctx, s, func(tx *writeTx) error {
+		if cmd.Receipt != nil {
+			ts, err := toTS(cmd.At)
+			if err != nil {
+				return fmt.Errorf("pgx: journal receipt created_at: %w", err)
+			}
+			key := cmd.Receipt.Key
+			res, err := tx.exec(`INSERT INTO command_receipts
+				(receipt_key, principal_key, entity_code, payload_hash, command_id, outcome_json, created_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT (receipt_key) DO NOTHING`,
+				key.String(), key.PrincipalKey, key.EntityCode, key.PayloadHash,
+				key.PayloadHash, string(cmd.Receipt.Outcome), ts)
+			if err != nil {
+				if receiptsMissing(err) {
+					return store.ErrReceiptsTableMissing
+				}
+				return fmt.Errorf("pgx: journal receipt put: %w", err)
+			}
+			inserted, err := res.RowsAffected()
+			if err != nil {
+				return fmt.Errorf("pgx: journal receipt put: %w", err)
+			}
+			if inserted == 0 {
+				var stored string
+				if err := tx.queryRow(`SELECT outcome_json FROM command_receipts WHERE receipt_key = ?`, key.String()).Scan(&stored); err != nil {
+					return fmt.Errorf("pgx: journal receipt read: %w", err)
+				}
+				result = store.SaveJournalResult{Replayed: true, Outcome: []byte(stored)}
+				return nil
+			}
+		}
 		entry := cmd.Entry
 		journalID, err := journalIDOf(entry)
 		if err != nil {

@@ -71,7 +71,3 @@ func (s *Server) routes() {
 		writeDetail(w, http.StatusNotFound, "Not Found")
 	})
 }
-
-func notImplemented(w http.ResponseWriter, r *http.Request) {
-	writeDetail(w, http.StatusNotImplemented, "NOT_IMPLEMENTED")
-}

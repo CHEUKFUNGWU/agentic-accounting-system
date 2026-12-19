@@ -280,7 +280,7 @@ func (s *Store) AdminOverview(ctx context.Context, now int64) (store.AdminOvervi
 	// The reference orders by occurred_at only; ties keep the database's
 	// order, exactly as the reference's query does.
 	rows, err = s.db.QueryContext(ctx, `SELECT event_id, occurred_at, event, principal_key,
-		credential_id, detail FROM auth_events ORDER BY occurred_at DESC LIMIT 100`)
+		credential_id, detail FROM auth_events ORDER BY occurred_at DESC, ctid DESC LIMIT 100`)
 	if err != nil {
 		return store.AdminOverview{}, fmt.Errorf("pgx: overview events: %w", err)
 	}

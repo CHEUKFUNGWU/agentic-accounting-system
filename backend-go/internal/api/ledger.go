@@ -149,7 +149,10 @@ func (s *Server) handlePeriods(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTrialBalance(w http.ResponseWriter, r *http.Request) {
-	entity := r.URL.Query().Get("entity_code")
+	entity, ok := requiredQuery(w, r, "entity_code")
+	if !ok {
+		return
+	}
 	period := queryDefault(r, "period", "2026-10")
 	chart, lines, err := s.chartAndLines(r, entity)
 	if err != nil {
@@ -229,7 +232,10 @@ func (s *Server) handleAccountLedger(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCashFlowBreakdown(w http.ResponseWriter, r *http.Request) {
-	entity := r.URL.Query().Get("entity_code")
+	entity, ok := requiredQuery(w, r, "entity_code")
+	if !ok {
+		return
+	}
 	period := queryDefault(r, "period", "2026-10")
 	chart, lines, err := s.chartAndLines(r, entity)
 	if err != nil {
@@ -254,10 +260,14 @@ func (s *Server) handleCashFlowBreakdown(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleLedgerJournals(w http.ResponseWriter, r *http.Request) {
-	journals := make([]any, 0, len(s.journalCache))
-	for _, j := range s.journalCache {
-		journals = append(journals, j)
+	s.journalMu.RLock()
+	journals := make([]any, 0, len(s.journalOrder))
+	for _, id := range s.journalOrder {
+		if j, ok := s.journalCache[id]; ok {
+			journals = append(journals, j)
+		}
 	}
+	s.journalMu.RUnlock()
 	events, err := s.deps.Store.RecentOutboxEvents(r.Context(), 20)
 	if err != nil {
 		internalServerError(w)

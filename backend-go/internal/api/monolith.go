@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
-	"strconv"
 
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend-go/internal/app"
 )
@@ -144,5 +143,3 @@ func (s *Server) handleMonolithCommand(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, state)
 }
-
-var _ = strconv.Itoa

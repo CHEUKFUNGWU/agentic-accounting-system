@@ -72,3 +72,15 @@ func asStringValue(v any) (string, bool) {
 }
 
 var errNoBody = errors.New("no body")
+
+// requiredQuery reads a required FastAPI query parameter: absence is a
+// Pydantic "query" missing validation error; a present empty string is
+// accepted (the reference declares the parameter as plain str).
+func requiredQuery(w http.ResponseWriter, r *http.Request, key string) (string, bool) {
+	values, present := r.URL.Query()[key]
+	if !present || len(values) == 0 {
+		writeAPIError(w, errValidation([]any{validationEntry([]any{"query", key}, "Field required", "missing", nil, nil)}))
+		return "", false
+	}
+	return values[0], true
+}

@@ -3,9 +3,7 @@ package app
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/base64"
-	"encoding/hex"
 	"fmt"
 
 	"golang.org/x/crypto/argon2"
@@ -93,8 +91,3 @@ func IssueCredential(ctx context.Context, st store.Store, principalKey, token st
 	}
 	return credID, nil
 }
-
-func constantTimeEqual(a, b []byte) bool { return subtle.ConstantTimeCompare(a, b) == 1 }
-
-var _ = hex.EncodeToString
-var _ = constantTimeEqual

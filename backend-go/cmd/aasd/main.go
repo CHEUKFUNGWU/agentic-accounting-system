@@ -6,7 +6,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -106,6 +105,16 @@ func run() error {
 	if err := st.Migrate(ctx); err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
+	orch := orchestrator.New(st, orchestrator.Options{Now: func() time.Time { return time.Now().UTC() }})
+	apiDeps := &api.Dependencies{
+		Store: st, EvidenceRoot: evidence, DBPath: sqliteDB, Orchestrator: orch,
+	}
+	apiServer := api.New(apiDeps)
+	// Sync persisted journals before a fresh seed writes migration vouchers,
+	// matching the reference lifespan's sync -> seed/migrate order.
+	if err := apiServer.HydrateJournals(ctx); err != nil {
+		return fmt.Errorf("hydrate journals: %w", err)
+	}
 	now := time.Now().UTC()
 	if _, err := st.Entity(ctx, "AU-OPC-01"); err != nil {
 		if store.KindOf(err) != store.KindEntityNotFound {
@@ -115,14 +124,7 @@ func run() error {
 			return fmt.Errorf("seed: %w", err)
 		}
 	}
-
-	orch := orchestrator.New(st, orchestrator.Options{Now: func() time.Time { return time.Now().UTC() }})
-	apiDeps := &api.Dependencies{
-		Store: st, EvidenceRoot: evidence, DBPath: sqliteDB, Orchestrator: orch,
-		Settle: func(c context.Context) error { _, err := orch.DispatchOnce(c); return err },
-		Close:  func(context.Context) error { return nil },
-	}
-	apiHandler := api.New(apiDeps).Handler()
+	apiHandler := apiServer.Handler()
 
 	mcpMux := http.NewServeMux()
 	if err := mcproles.Mount(mcpMux, &mcproles.Dependencies{
@@ -134,10 +136,6 @@ func run() error {
 	root := http.NewServeMux()
 	root.Handle("/api/", apiHandler)
 	root.Handle("/mcp/", mcpMux)
-	root.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
-	})
 
 	// Retry worker: period dispatch picks up due deliveries after failures.
 	go func() {

@@ -22,7 +22,7 @@ func (s *Server) handleEventsStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	baseline, err := s.deps.Store.RecentOutboxEvents(ctx, 100)
+	baseline, err := s.deps.Store.RecentOutboxEvents(ctx, 1000)
 	if err != nil {
 		internalServerError(w)
 		return
@@ -32,7 +32,7 @@ func (s *Server) handleEventsStream(w http.ResponseWriter, r *http.Request) {
 		seen[e.EventID] = true
 	}
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.Header().Set("X-AAS-Skip-No-Store", "1")
+	markSkipNoStore(w)
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
@@ -43,7 +43,7 @@ func (s *Server) handleEventsStream(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			rows, err := s.deps.Store.RecentOutboxEvents(ctx, 100)
+			rows, err := s.deps.Store.RecentOutboxEvents(ctx, 1000)
 			if err != nil {
 				return
 			}

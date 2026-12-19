@@ -10,15 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend-go/internal/core/domain/ledger"
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend-go/internal/core/domain/positions"
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend-go/internal/core/domain/voucher"
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend-go/internal/core/money"
-	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend-go/internal/core/store"
 )
 
 func snapPutRaw(m map[string]json.RawMessage, key string, v any) {
@@ -53,6 +50,11 @@ func (s *Server) cacheJournal(m map[string]json.RawMessage) {
 	id := snapStr(m, "journal_id")
 	if id == "" {
 		return
+	}
+	s.journalMu.Lock()
+	defer s.journalMu.Unlock()
+	if _, exists := s.journalCache[id]; !exists {
+		s.journalOrder = append(s.journalOrder, id)
 	}
 	s.journalCache[id] = snapshotToMap(m)
 }
@@ -480,7 +482,3 @@ func pyVoucherNo(snap map[string]json.RawMessage) string {
 }
 
 func formatISODate(t time.Time) string { return t.UTC().Format("2006-01-02") }
-
-var _ = strconv.Itoa
-var _ = ledger.Period{}
-var _ = store.KindVoucherNotFound

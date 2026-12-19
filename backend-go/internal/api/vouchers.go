@@ -301,9 +301,35 @@ func (s *Server) handleCreateVoucher(w http.ResponseWriter, r *http.Request) {
 		"ai_confidence_score":      rawJSONV(vals["ai_confidence_score"]),
 		"ai_reasoning_summary":     rawJSONV(vals["ai_reasoning_summary"]),
 	}
-	res, err := s.deps.Store.SaveJournal(r.Context(), store.SaveJournalCommand{Entry: entry, At: pyISO(now)})
+	payloadHash := sha256Hex(compactMapJSON(body))
+	receiptKey := store.ReceiptKey{PrincipalKey: p.Row.PrincipalKey, EntityCode: entityCode, PayloadHash: payloadHash}
+	receiptOutcome := compactMapJSON(map[string]any{"journal_id": journalID})
+	res, err := s.deps.Store.SaveJournal(r.Context(), store.SaveJournalCommand{
+		Entry: entry, At: pyISO(now),
+		Receipt: &store.SaveReceipt{Key: receiptKey, Outcome: receiptOutcome},
+	})
 	if err != nil {
 		storeErrorResponse(w, err)
+		return
+	}
+	if res.Replayed {
+		var out map[string]any
+		if err := json.Unmarshal(res.Outcome, &out); err != nil {
+			internalServerError(w)
+			return
+		}
+		jid, _ := out["journal_id"].(string)
+		snap, err := s.deps.Store.Journal(r.Context(), jid)
+		if err != nil {
+			internalServerError(w)
+			return
+		}
+		detail, err := s.voucherDetailMap(r.Context(), snap)
+		if err != nil {
+			internalServerError(w)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"status": "SUCCESS", "voucher": detail})
 		return
 	}
 	snapPutRaw(entry, "revision", res.Revision)

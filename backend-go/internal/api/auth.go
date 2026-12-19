@@ -62,27 +62,27 @@ func unauthorized() *apiError {
 
 // resolveBearer resolves an aas1. token under the same fail-closed policy as
 // mcproles.ResolveToken, returning the principal row the REST layer needs.
-func (s *Server) resolveBearer(ctx context.Context, token string) (*Principal, bool) {
+func (s *Server) resolveBearer(ctx context.Context, token string) (*Principal, bool, error) {
 	if !strings.HasPrefix(token, "aas1.") || len(token) > 200 {
-		return nil, false
+		return nil, false, nil
 	}
 	cred, err := s.deps.Store.ResolveApiCredential(ctx, token)
 	if err != nil || cred.RevokedAt != nil || cred.ExpiresAt <= s.deps.now().Unix() {
-		return nil, false
+		return nil, false, nil
 	}
 	row, err := s.deps.Store.PrincipalByPrincipalID(ctx, cred.PrincipalID)
 	if err != nil || row.IsHuman || row.Status != "ACTIVE" {
-		return nil, false
+		return nil, false, nil
 	}
 	p, ok := principalFromRow(ctx, s.deps.Store, row, cred.CredentialID, "bearer")
 	if !ok {
-		return nil, false
+		return nil, false, nil
 	}
 	at := s.deps.now().UTC().Format("2006-01-02T15:04:05+00:00")
 	if err := s.deps.Store.TouchApiCredential(ctx, cred.CredentialID, at); err != nil {
-		return nil, false
+		return nil, false, err
 	}
-	return p, true
+	return p, true, nil
 }
 
 func (s *Server) currentPrincipal(w http.ResponseWriter, r *http.Request) (*Principal, bool) {
@@ -93,7 +93,11 @@ func (s *Server) currentPrincipal(w http.ResponseWriter, r *http.Request) (*Prin
 			writeAPIError(w, unauthorized())
 			return nil, false
 		}
-		p, ok := s.resolveBearer(r.Context(), strings.TrimSpace(raw[7:]))
+		p, ok, err := s.resolveBearer(r.Context(), strings.TrimSpace(raw[7:]))
+		if err != nil {
+			internalServerError(w)
+			return nil, false
+		}
 		if !ok {
 			writeAPIError(w, unauthorized())
 			return nil, false

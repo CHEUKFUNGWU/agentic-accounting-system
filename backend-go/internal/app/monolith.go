@@ -209,8 +209,11 @@ func (s *MonolithService) Execute(ctx context.Context, actor WorkspaceActor, act
 		}
 		return nil, wsErr("COMMAND_NOT_AUTHORIZED", 403)
 	}
-	if action == "journal.review" && !actor.IsHuman {
-		return nil, wsErr("HUMAN_REVIEW_REQUIRED", 403)
+	if !actor.IsHuman {
+		switch action {
+		case "journal.review", "bill.approve", "bill.void", "bill.reject":
+			return nil, wsErr("HUMAN_REVIEW_REQUIRED", 403)
+		}
 	}
 	var state map[string]any
 	dec := json.NewDecoder(bytes.NewReader(payloadRaw))
@@ -218,8 +221,47 @@ func (s *MonolithService) Execute(ctx context.Context, actor WorkspaceActor, act
 	if err := dec.Decode(&state); err != nil {
 		return nil, err
 	}
+	// BL-31 maker-checker for a bill: the approver must not be the bill's
+	// creator outside solo mode (one active human principal). The creator is
+	// read from the workspace audit trail, which records the bill creation.
+	selfApproved := false
+	if action == "bill.approve" {
+		if payloadID, ok := payload["id"]; ok {
+			if bill, err := findWSValue(state, "payables", payloadID); err == nil {
+				creator := billCreatorFromAudit(state, fmt.Sprint(bill["id"]))
+				if creator == actor.PrincipalKey {
+					humans := 0
+					if principals, perr := s.Store.Principals(ctx); perr == nil {
+						for _, pr := range principals {
+							if pr.IsHuman && pr.Status == "ACTIVE" {
+								humans++
+							}
+						}
+					}
+					decision := positions.CheckSelfApproval(humans == 1, true, actor.IsHuman)
+					if !decision.Allowed {
+						if decision.Reason == positions.KindSODMakerCheckerViolation {
+							return nil, wsErr("SOD_MAKER_CHECKER_VIOLATION: Approver Principal ID cannot equal Creator Principal ID.", 409)
+						}
+						return nil, wsErr(decision.Reason, 403)
+					}
+					selfApproved = decision.SelfApproved
+				}
+			}
+		}
+	}
 	if err := s.applyCommand(state, action, payload, &actor); err != nil {
 		return nil, err
+	}
+	if selfApproved {
+		if list, ok := state["payables"].([]any); ok {
+			for _, raw := range list {
+				if m, ok := raw.(map[string]any); ok && fmt.Sprint(m["id"]) == fmt.Sprint(payload["id"]) && m["status"] == "Approved" {
+					m["selfApproved"] = true
+					break
+				}
+			}
+		}
 	}
 	receipts[commandID] = digest
 	newPayload, err := json.Marshal(state)
@@ -886,8 +928,6 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 			return wsErr("PERIOD_LOCKED: Unlock the period before changing its accounting records.", 409)
 		}
 	}
-	fail := func(err error) error { return err }
-
 	switch action {
 	case "journal.create":
 		source := "Manual Entry"
@@ -1927,7 +1967,24 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 	default:
 		return wsErr("UNKNOWN_ACTION", 422)
 	}
-	return fail(nil)
+	return nil
+}
+
+func billCreatorFromAudit(state map[string]any, billID string) string {
+	if logs, ok := state["auditLogs"].([]any); ok {
+		for _, raw := range logs {
+			entry, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			if entry["category"] == "Accounts Payable" && entry["action"] == "Record Bill" &&
+				fmt.Sprint(entry["targetId"]) == billID {
+				creator, _ := entry["actorId"].(string)
+				return creator
+			}
+		}
+	}
+	return ""
 }
 
 func (s *MonolithService) reconcile(state map[string]any, actor *WorkspaceActor, bankID, ledgerID any) error {
