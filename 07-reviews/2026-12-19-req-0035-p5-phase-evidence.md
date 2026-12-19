@@ -56,3 +56,16 @@ Dependencies were downloaded from `backend-go/go.mod` and `frontend/package-lock
 | Static route parity | every `/api/v1` path in `frontend/src/api/client.ts` and `frontend/src/monolith/auth.ts` against `internal/api/routes.go`; `aasd` default `127.0.0.1:8000` against `client.ts` and the vite proxy | PASS |
 
 The "前端 build:web 後完成完整操作流程" gate stays UNVERIFIED until `frontend/src/lib/` is committed and the build and browser flow are re-run.
+
+## Follow-up run 2 (2026-12-19, after `frontend/src/lib/` was committed in `7495033`)
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Frontend unit tests | `npm ci`, `npm run test:monolith` | PASS (21/21) |
+| Frontend build | `npm run build:web` (`tsc && vite build`) | PASS (only the existing >500 kB chunk-size warning for `connected`) |
+| Built UI against the Go backend | `aasd` (SQLite, fresh data dir) + `vite preview --port 5173`, every request through the vite `/api` proxy with the browser's `Origin` | PASS: index and all entry assets 200; anonymous `/auth/me` 401; `/auth/login` as `cpa-griffin` 200 with session cookie and CSRF token; `/monolith/workspace` 200 (19 accounts, 5 journals); `/monolith/commands` `preferences.update` 403 without CSRF, 200 with CSRF (revision 0 → 1), and the reload shows the change; `/admin/overview` 403 `ADMIN_REQUIRED` for this non-admin principal; `/auth/logout` 200, then `/auth/me` 401 |
+| Real browser session | headless browser | NOT RUN: no browser is installed in the cloud environment. The HTTP flow above follows the same calls `src/monolith/auth.ts` and `src/monolith/api.ts` make, but rendering and client-side behaviour are not covered |
+
+Observation for the owner: a fresh `aasd` seeds human principals (`cpa-griffin`, `founder-director-01`) with no password, and `aasd` has no flag or command to set the first one, so nobody can sign in to a fresh install from the browser. The run above set a test password directly in its throwaway database. How the first password is issued is an owner decision and is not changed here.
+
+The "前端 build:web 後完成完整操作流程" gate is now verified at the build and HTTP-flow level; a real browser session is still outstanding.
