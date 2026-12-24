@@ -72,6 +72,33 @@ func (s *Store) TamperChain(ctx context.Context) error {
 	return nil
 }
 
+// FailLineInsert installs a trigger that aborts the insert of one posted
+// journal_lines row (B04's injected failure after an earlier line of the
+// same posting was written). The returned function removes it.
+func (s *Store) FailLineInsert(ctx context.Context, journalID string, lineNumber int) (func() error, error) {
+	if _, err := s.db.ExecContext(ctx, fmt.Sprintf(`CREATE FUNCTION b04_fail_line() RETURNS trigger AS $$
+		BEGIN
+			IF NEW.journal_id = '%s' AND NEW.line_number = %d THEN
+				RAISE EXCEPTION 'b04 injected failure';
+			END IF;
+			RETURN NEW;
+		END $$ LANGUAGE plpgsql`, journalID, lineNumber)); err != nil {
+		return nil, fmt.Errorf("pgx: failing trigger function: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `CREATE TRIGGER b04_fail_line BEFORE INSERT ON journal_lines
+		FOR EACH ROW EXECUTE FUNCTION b04_fail_line()`); err != nil {
+		return nil, fmt.Errorf("pgx: install failing trigger: %w", err)
+	}
+	return func() error {
+		ctx := context.Background()
+		if _, err := s.db.ExecContext(ctx, `DROP TRIGGER b04_fail_line ON journal_lines`); err != nil {
+			return err
+		}
+		_, err := s.db.ExecContext(ctx, `DROP FUNCTION b04_fail_line()`)
+		return err
+	}, nil
+}
+
 // SeedPrincipal inserts one principals row (the auth tables' bootstrap; the
 // boolean as the PG BOOLEAN native form).
 func (s *Store) SeedPrincipal(ctx context.Context, p store.Principal) error {

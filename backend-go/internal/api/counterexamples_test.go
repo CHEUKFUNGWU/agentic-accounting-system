@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend-go/internal/api/apitest"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend-go/internal/core/store"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend-go/internal/core/store/sqlite"
 )
 
 // Control-matrix counterexamples (03-planning/accounting-control-matrix.md,
@@ -363,5 +367,88 @@ func TestCounterexampleB13MalformedInputIsRefused(t *testing.T) {
 	})
 	if got := draftCount(t, base, cpa); got != before {
 		t.Fatalf("drafts after refused inputs = %d, want %d", got, before)
+	}
+}
+
+// B14: after a backup is restored, resending a command gives one effect. A
+// create committed before the backup returns its first result from the
+// restored receipt; a create sent after the backup (and so lost by the
+// restore) is created once on resend and replays after that.
+func TestCounterexampleB14ResendAfterRestoreHasOneEffect(t *testing.T) {
+	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	principals := append([]testPrincipal{
+		{PrincipalKey: "admin-human", PositionID: "ADMIN", DisplayName: "System administrator", IsHuman: true},
+	}, counterexamplePrincipals...)
+	dirA := t.TempDir()
+	hooksA := &apitest.Hooks{}
+	baseA, provision := newTestServer(t, apitest.Options{
+		FixedNow: now, DataDir: dirA, Case: "b14-before", Principals: principals, Hooks: hooksA,
+	})
+	ctx := context.Background()
+	for _, p := range principals {
+		pw := ""
+		if p.IsHuman {
+			pw = "pw"
+		}
+		if err := provision(ctx, p.PrincipalKey, pw); err != nil {
+			t.Fatalf("provision %s: %v", p.PrincipalKey, err)
+		}
+	}
+	agent := apitest.Token("ap-clerk-01")
+	create := func(base, memo string) string {
+		t.Helper()
+		resp, out := doJSON(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", prepaidDraft(memo))
+		if resp.StatusCode != 200 {
+			t.Fatalf("create %q: %d %v", memo, resp.StatusCode, out)
+		}
+		return voucherID(t, out)
+	}
+	committed := create(baseA, "B14 committed before backup")
+
+	adminCookie, adminCSRF := humanSession(t, baseA, "admin-human")
+	code, body := humanPostBody(t, baseA+"/api/v1/desktop/backup", adminCookie, adminCSRF)
+	if code != 200 {
+		t.Fatalf("backup: %d %s", code, body)
+	}
+	var backup struct {
+		BackupFile string `json:"backup_file"`
+	}
+	if err := json.Unmarshal([]byte(body), &backup); err != nil || backup.BackupFile == "" {
+		t.Fatalf("backup response %s: %v", body, err)
+	}
+	create(baseA, "B14 in flight at backup")
+	if err := hooksA.Close(ctx); err != nil {
+		t.Fatalf("close first server: %v", err)
+	}
+
+	dirB := t.TempDir()
+	restorer, err := sqlite.New(filepath.Join(t.TempDir(), "restorer.db"), sqlite.Options{EvidenceDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("open restorer: %v", err)
+	}
+	defer restorer.Close()
+	if _, err := restorer.Restore(ctx, store.BackupRef{
+		DBFile: backup.BackupFile, EvidenceDir: filepath.Join(filepath.Dir(backup.BackupFile), "attachments"),
+	}, store.RestoreTarget{
+		DBFile: filepath.Join(dirB, "ledger.db"), EvidenceDir: filepath.Join(dirB, "attachments"),
+	}); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	baseB, _ := newTestServer(t, apitest.Options{
+		FixedNow: now, DataDir: dirB, Case: "b14-after", Segment: 1, Principals: principals, Hooks: &apitest.Hooks{},
+	})
+	cpa, _ := humanSession(t, baseB, "cpa-griffin")
+	if got := draftCount(t, baseB, cpa); got != 1 {
+		t.Fatalf("drafts in the restored ledger = %d, want 1 (the in-flight create is lost)", got)
+	}
+	if id := create(baseB, "B14 committed before backup"); id != committed {
+		t.Fatalf("resend of the committed create made %s, want its first result %s", id, committed)
+	}
+	again := create(baseB, "B14 in flight at backup")
+	if id := create(baseB, "B14 in flight at backup"); id != again {
+		t.Fatalf("second resend of the lost create made %s, want %s", id, again)
+	}
+	if got := draftCount(t, baseB, cpa); got != 2 {
+		t.Fatalf("drafts after resends = %d, want 2", got)
 	}
 }

@@ -8,7 +8,7 @@ ADR-0002 §3 P6 scope, with where each part stands:
 
 | Part | State |
 | --- | --- |
-| Full control-matrix counterexample rerun | In progress: see [counterexamples](#control-matrix-counterexamples). No failing case left; B04 and B14 still lack a combined test |
+| Full control-matrix counterexample rerun | Done: see [counterexamples](#control-matrix-counterexamples). No failing case; B06, B10 and B11 stay partial and B08, B12 not applicable, each waiting on a requirement outside REQ-0035 |
 | Seeded-scenario differential, Python vs Go | Done: see [differential](#seeded-scenario-differential) |
 | AGENTS.md, docs and deployment docs | Not started: changes with the cutover, after the owner approves it (ADR-0002 §8) |
 | Delete Python `backend/` | Not started: destructive, needs the owner's confirmation at the time (ADR-0002 status line, work order) |
@@ -28,7 +28,7 @@ Cases B01 to B14 from [accounting-control-matrix.md](../03-planning/accounting-c
 | B01 same command ten times, responses lost | `TestCounterexampleB01RepeatedCreateHasOneEffect` (REST voucher create, ten sends, one draft, result reads back); store `ReceiptsIdempotent`, `P5JournalReceipt`; `TestBL28IngressReplayIsIdempotent` | PASS |
 | B02 same payload from another actor, or a changed payload | `TestCounterexampleB02ChangedActorOrPayloadIsNotAReplay` (another actor gets its own voucher and still cannot edit the first; a changed payload is a new command) | PASS |
 | B03 two clients approve or post at once | `TestCounterexampleB03ConcurrentFinalApprovalPostsOnce` (eight concurrent final approvals: exactly one posts; the others get 409 `CANNOT_REVIEW_FINALIZED_JOURNAL` or 400 `CANNOT_POST … POSTED`; posted count rises by one; ten runs and a `-race` run); store `ConcurrentPostingSerializes` | PASS. Observation: the losing requests answer with two different statuses depending on where they lose the race. Both refuse and neither posts; recorded, not changed |
-| B04 failure after a line is written, before commit | Store `ReversalAtomic`, `ClaimDocumentForVoucherAtomic`, `P5OutboxEnlistment` pin same-transaction commits | Partial: no injected-failure test yet. To add |
+| B04 failure after a line is written, before commit | Store suite `B04FailureMidPostingRollsBack` on SQLite and PostgreSQL: a trigger fails the insert of posted line 2 inside `PostVoucher`; the voucher stays `PENDING_CHECKER` with no entry hash, no ledger line and no outbox event survive, and after the fault is removed the same voucher posts as block 1 with two lines. Also store `ReversalAtomic`, `ClaimDocumentForVoucherAtomic`, `P5OutboxEnlistment` | PASS |
 | B05 committed, event worker restarts | `TestBL26OutboxSurvivesRestart`, `TestBL24FailedDeliveryStaysPendingAndRetries`, store `P5OutboxClaimRace` | PASS (P5 evidence) |
 | B06 last posting races period close | Store `ConcurrentPostingSerializes` | Partial: close and lock are refused behind the MFA gate (P5 residual item 4, deferred to REQ-0037), so the race cannot be driven end to end |
 | B07 maker reviews own entry under another agent name | `TestCounterexampleB07DisplayNameDoesNotSeparateDuties` (two agents share a display name; edit, submit, void and approve are refused for the one that is not the maker); `TestBL31_*`, `TestAgentsCannotApproveBillsREST`, `TestO2gHumanOnlyToolsUnreachable` | PASS |
@@ -38,7 +38,7 @@ Cases B01 to B14 from [accounting-control-matrix.md](../03-planning/accounting-c
 | B11 reuse of an old approval after revocation or policy change | Revoked credential refused (`TestWallRefusesHumanCredential`, P4 revocation evidence); no automatic policies (REQ-0007) | Partial: policy part not applicable until REQ-0007 |
 | B12 partly failed batch | No batch endpoint on REST or MCP | Not applicable |
 | B13 oversized, missing-field and malformed-amount requests | `TestCounterexampleB13MalformedInputIsRefused` (missing lines, empty, NaN, Infinity, text, out-of-range and over-precise amounts on create and update, a 64 MiB body); `TestValidateLineAmounts`; MCP `TestCreateVoucherGuards` | PASS after the fixes below |
-| B14 resend of an in-flight command after backup restore | Store `BackupRestoreRoundTrip`, `ReceiptsIdempotent` | Partial: no combined restore-then-resend test yet. To add |
+| B14 resend of an in-flight command after backup restore | `TestCounterexampleB14ResendAfterRestoreHasOneEffect` (REST, SQLite): one create commits, the admin backup runs, a second create lands after it, the backup is restored into a new data directory and aasd starts on it. The restored ledger holds one draft; resending the first create returns its original voucher from the restored receipt; the lost create is created once on resend and replays after that; two drafts in all. Also store `BackupRestoreRoundTrip`, `ReceiptsIdempotent` | PASS on SQLite. PostgreSQL backup is the operator's `pg_dump` (BL-23, P2), so there is no in-process restore to test |
 
 ### B13 fixes (owner decision 2026-12-24)
 
@@ -51,6 +51,8 @@ The Python reference behaves as below in all three cases (`backend/app/core/vouc
 | P6-CX-03 | REST JSON bodies had no size limit; 64 MiB was accepted | 413 `REQUEST_TOO_LARGE: request body exceeds 1 MiB.` on every REST JSON body. Multipart uploads keep their 32 MiB form limit; the MCP surface keeps its 64 MiB cap |
 
 Where: `voucher.ValidateLineAmounts` (`internal/core/domain/voucher/amounts.go`) runs before the reference's `ParseLines` on REST voucher create and update and on the MCP voucher tools (`parseAndBalance`). `ParseLines` itself stays the reference port, so the domain parity fixtures (`parse_garbage_amount` still expects the reference's decimal error) are unchanged. The body cap is `readJSONBody` in `internal/api/jsonutil.go`, used by both JSON decode helpers. No REST golden step sends these inputs, so no golden fixture or divergence entry changes.
+
+Refusal order, recorded: the amount check runs over all lines before `ParseLines`, so a bad amount on line 2 is reported before a missing account on line 1, where the reference reported line by line. Both inputs are refused either way. An amount of only whitespace was already a 500 in the reference and Go and is now a 400 like the other non-numeric amounts.
 
 Not changed, recorded: other amount inputs outside voucher lines keep their existing handling. The AJE amount already refuses a non-decimal with 400 `Invalid amount: …` and rounds past four places half-up, as the reference does; Monolith commands already refuse non-finite amounts with 422 `INVALID_AMOUNT`. 1 MiB is well above any Monolith command seen in the fixtures (`bank.batch` and `budget.save` are the largest).
 
@@ -83,6 +85,12 @@ The reference's own suite: `uv run --extra dev pytest -q` gives 299 passed, 1 fa
 - `CGO_ENABLED=0 go build -trimpath ./cmd/aasd` builds one statically linked binary for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64 and windows/amd64 (28 to 30 MB each). The linux/amd64 binary started on an empty data directory and answered on `/api/v1`.
 - Not run: the mygo webview shell build (`mygo build`) and embedding aasd in it. ADR-0002 leaves embedding as something to evaluate after P6.
 
+## Three-axis review
+
+- Spec: ADR-0002 §3 P6 items covered on this branch: the counterexample rerun, the differential, the desktop health check and the single-binary build check. AGENTS.md, docs and deployment docs, and deleting `backend/`, wait on the owner's cutover approval (ADR-0002 §8, work order).
+- Standards: gofmt and `go vet` clean; no new module; `shopspring/decimal` still only inside `internal/core/money`; tests written before the fixes and seen failing (B13), or proving an existing property (B04, B14).
+- Accounting controls: no control weakened. B13 makes precision explicit (C01) and refuses unparseable money instead of failing open as a 500; B04 shows posting is all-or-nothing including the chain and outbox; B14 shows a restore does not let a resend post twice. Agents still never approve: B14 and B04 approve nothing, B03 approves as a human.
+
 ## Checks on this branch
 
 | Check | Result |
@@ -91,5 +99,8 @@ The reference's own suite: `uv run --extra dev pytest -q` gives 299 passed, 1 fa
 | `go vet ./...`, `gofmt -l .` (backend-go) after the B13 fixes | PASS, clean |
 | `go test ./...` (SQLite) after the B13 fixes | PASS |
 | `AAS_TEST_PG_DSN=… go test ./...` (SQLite + local PostgreSQL 16) after the B13 fixes | PASS |
+| Same, after adding B04 and B14 | PASS on both databases; `go test -race ./internal/api/ -run TestCounterexample` PASS |
+| Python reference: every `tools/gen_*.py` regenerated, `pytest -q` | 0 fixture changes; 299 passed, 1 clock-dependent failure (see differential) |
+| `/code-review` (low) over `6a53ee7..` in `backend-go` | No correctness findings. One question (a whitespace-only amount) answered above |
 | `go test -race ./internal/api/ -run TestCounterexampleB03 -count=3` | PASS |
 | `go vet ./internal/api` (backend-go), `go vet .` (frontend shell) | PASS |

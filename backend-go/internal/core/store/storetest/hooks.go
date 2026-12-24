@@ -20,6 +20,9 @@
 //     simulating an attacker with raw disk access. Agents and callers never
 //     get this path; only the test does, which is exactly the threat the
 //     chain verification must catch.
+//   - FailLineInsert: a trigger that fails one posted line's insert, so the
+//     suite can prove a failure mid-posting leaves nothing behind (control
+//     matrix B04).
 //   - SeedPrincipal / SeedApiCredential: bootstrap auth rows the interface
 //     has no create command for (identity provisioning is the P5 admin
 //     CLI's work, not a store command); the P4 wall reads them through
@@ -45,6 +48,9 @@ type SuiteHooks interface {
 	TamperChain(ctx context.Context) error
 	SeedPrincipal(ctx context.Context, p store.Principal) error
 	SeedApiCredential(ctx context.Context, c store.ApiCredential, tokenHash string) error
+	// FailLineInsert makes the insert of one posted journal_lines row fail
+	// inside the posting transaction (B04); the returned func removes it.
+	FailLineInsert(ctx context.Context, journalID string, lineNumber int) (func() error, error)
 }
 
 // RunSuite runs every behavioral assertion against one adapter. newStore
@@ -68,6 +74,7 @@ func RunSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 	t.Run("ExceptionsQueue", func(t *testing.T) { testExceptions(t, newStore) })
 	t.Run("AuthLookups", func(t *testing.T) { testAuthLookups(t, newStore) })
 	t.Run("BackupRestoreRoundTrip", func(t *testing.T) { testBackupRestore(t, newStore) })
+	t.Run("B04FailureMidPostingRollsBack", func(t *testing.T) { testB04FailureMidPosting(t, newStore) })
 
 	// P5 (REQ-0035): the new-behaviour surface of migrations 0007..0009.
 	t.Run("P5LoginThrottle", func(t *testing.T) { testP5LoginThrottle(t, newStore) })

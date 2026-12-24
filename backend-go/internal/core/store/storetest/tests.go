@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1233,3 +1234,81 @@ func testAuthLookups(t *testing.T, newStore func(t *testing.T) store.Store) {
 }
 
 func intPtr(v int64) *int64 { return &v }
+
+// testB04FailureMidPosting is control-matrix case B04: a failure after one
+// posted line is written and before commit leaves nothing behind. The
+// voucher stays in its submitted state, no ledger line, chain block or
+// outbox event survives, and once the fault is gone the same voucher posts
+// as block 1.
+func testB04FailureMidPosting(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, hooks := open(t, newStore)
+	mustSeed(t, hooks, "E1")
+
+	draft := draftSnapshot("JV-B04", "E1", "2026-10-15", "AUD", "100.0000")
+	if _, err := st.SaveJournal(ctx, store.SaveJournalCommand{Entry: draft, At: nextAt()}); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	submitted, err := st.Journal(ctx, "JV-B04")
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	restore, err := hooks.FailLineInsert(ctx, "JV-B04", 2)
+	if err != nil {
+		t.Fatalf("install fault: %v", err)
+	}
+	cmd := store.PostVoucherCommand{
+		JournalID: "JV-B04", Submitted: submitted, Approver: approver, PostedAt: SuiteAt,
+		Events: []store.OutboxEvent{{EventID: "ev-b04", EventType: "journal.posted", EntityCode: "E1",
+			AggregateID: "JV-B04", Payload: []byte(`{"probe":"b04"}`)}},
+		PostedEventBy: "human-cpa",
+	}
+	if _, err := st.PostVoucher(ctx, cmd); err == nil || !strings.Contains(err.Error(), "b04 injected failure") {
+		t.Fatalf("posting through the injected line failure = %v, want the injected error", err)
+	}
+
+	after, err := st.Journal(ctx, "JV-B04")
+	if err != nil {
+		t.Fatalf("reload after failure: %v", err)
+	}
+	if got := strOf(t, after["status"]); got != "PENDING_CHECKER" {
+		t.Fatalf("status after failed posting = %q, want PENDING_CHECKER", got)
+	}
+	if raw, ok := after["entry_hash"]; ok && len(raw) > 0 && string(raw) != "null" {
+		t.Fatalf("entry_hash after failed posting = %s, want none", raw)
+	}
+	lines, err := st.LedgerLines(ctx, store.LedgerLinesQuery{EntityCode: "E1"})
+	if err != nil {
+		t.Fatalf("ledger lines: %v", err)
+	}
+	if len(lines) != 0 {
+		t.Fatalf("ledger lines after failed posting = %d, want 0", len(lines))
+	}
+	events, err := st.RecentOutboxEvents(ctx, 50)
+	if err != nil {
+		t.Fatalf("outbox: %v", err)
+	}
+	for _, ev := range events {
+		if ev.AggregateID == "JV-B04" {
+			t.Fatalf("outbox event %s survived the failed posting", ev.EventID)
+		}
+	}
+
+	if err := restore(); err != nil {
+		t.Fatalf("remove fault: %v", err)
+	}
+	res, err := st.PostVoucher(ctx, cmd)
+	if err != nil {
+		t.Fatalf("post after the fault is gone: %v", err)
+	}
+	if res.BlockIndex != 1 {
+		t.Fatalf("block after recovery = %d, want 1 (the failed attempt took no block)", res.BlockIndex)
+	}
+	lines, err = st.LedgerLines(ctx, store.LedgerLinesQuery{EntityCode: "E1"})
+	if err != nil {
+		t.Fatalf("ledger lines after recovery: %v", err)
+	}
+	if len(lines) != 2 {
+		t.Fatalf("ledger lines after recovery = %d, want 2", len(lines))
+	}
+}
