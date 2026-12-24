@@ -61,7 +61,7 @@ Instead of heavyweight group consolidation, this architecture focuses deeply on 
    - **Europe (`EU`/`UK`)**: IFRS / FRS 102 Section 1A / FRS 105, **UK CTA 2010 s.455 (33.75% overdrawn Director's Loan tax)**, EU Intra-Community Reverse Charge, VIES & SAF-T.
 
 3. **Stateless Streamable HTTP MCP + Event-Driven Agent Orchestrator**:
-   - Built on [`modelcontextprotocol/python-sdk`](https://github.com/modelcontextprotocol/python-sdk) (`stateless_http=True`) following the [MCP Streamable HTTP Specification (2026-07-28)](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports), paired with a PostgreSQL `LISTEN/NOTIFY` Transactional Outbox Orchestrator.
+   - Built on the official MCP Go SDK (stateless streamable HTTP, one surface per position) following the [MCP Streamable HTTP Specification (2026-07-28)](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports), paired with a durable transactional outbox: events commit in the same transaction as the command that causes them.
 
 ### Application repository structure
 
@@ -74,17 +74,17 @@ agentic-accounting-system/
 │   └── ERD.md                         # Mermaid ERD & data dictionary (ETB, Lead Schedules, 3 Statements, W/P DD)
 ├── database/
 │   └── schema.sql                     # PostgreSQL 16+ DDL, Working Paper tables & balance proof triggers
-├── backend/
-│   ├── pyproject.toml                 # Python 3.11+ dependencies (FastAPI, mcp, SQLAlchemy, asyncpg)
-│   └── app/
-│       ├── main.py                    # FastAPI app mounting Stateless MCP (/mcp) + Working Paper REST API
-│       ├── mcp_server.py              # Stateless MCP Server (Tools, Resources, Prompts for 3-Statement Workpapers)
-│       ├── core/
-│       │   ├── working_papers.py      # Standalone 3-Statement & ETB Working Paper Engine (P&L, B/S, Cash Flow)
-│       │   ├── sod_guard.py           # Deterministic Double-Entry, Control Account & Maker-Checker SoD Guard
-│       │   └── localization.py        # 6-Region Tax & Compliance Engine (CN, HK, SG, AU, NA, EU)
-│       └── orchestrator/
-│           └── event_bus.py           # Hybrid Transactional Outbox Event-Driven Orchestrator
+├── backend/                           # Go backend (aasd); see backend/README.md
+│   ├── go.mod
+│   ├── cmd/aasd/                      # Server and local operator commands (aasd auth ...)
+│   ├── migrations/                    # goose SQL migrations, SQLite and PostgreSQL
+│   ├── fixtures/                      # Golden fixtures and the expected-divergence registry
+│   └── internal/
+│       ├── api/                       # REST/SSE under /api/v1
+│       ├── mcpserver/, mcproles/      # MCP tools and the per-position surfaces /mcp/<position>/
+│       ├── core/domain/               # Pure accounting rules: vouchers, posting, ledger, positions, reporting, localization
+│       ├── core/store/                # Store seam with SQLite and PostgreSQL adapters
+│       └── orchestrator/              # Durable outbox and dispatcher
 └── frontend/
     ├── package.json                   # TypeScript + React (Vite) configuration
     ├── tsconfig.json                  # Strict TypeScript configuration
@@ -92,7 +92,7 @@ agentic-accounting-system/
         ├── types/
         │   └── accounting.ts          # TypeScript interfaces for ETB, 3 Statements, Lead Schedules & Compliance
         ├── api/
-        │   └── client.ts              # FastAPI Working Paper & Mixed Expense Split API client
+        │   └── client.ts              # REST API client (/api/v1)
         └── components/
             └── AgentGovernanceDashboard.tsx # Interactive 3-Statement Working Paper, ETB & Lead Schedule UI
 ```

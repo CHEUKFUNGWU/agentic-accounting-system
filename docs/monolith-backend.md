@@ -7,9 +7,8 @@ Implements [SRC-0003](../01-inputs/2026-10-17-monolith-backend.md) for the inter
 Start the backend from `backend/`:
 
 ```bash
-uv sync --extra dev
-uv run python -m app.auth_cli create-user your-finance-login --position FINANCE_MANAGER
-AAS_COOKIE_SECURE=false uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
+go run ./cmd/aasd auth create-user your-finance-login -position FINANCE_MANAGER
+AAS_COOKIE_SECURE=false go run ./cmd/aasd
 ```
 
 The provisioning command prompts for a password. See [authentication setup](auth-implementation.md) for reviewer and administrator accounts. The cookie exception above is only for local HTTP development.
@@ -20,13 +19,13 @@ Start the frontend from `frontend/`:
 npm run dev:web -- --host 127.0.0.1
 ```
 
-Open `http://127.0.0.1:5173/`. The development server proxies `/api` to `http://127.0.0.1:8000`. To use another backend, set `VITE_BACKEND_URL` when starting Vite. A separately hosted build can use `VITE_API_BASE_URL` at build time, or its host must reverse-proxy `/api` to FastAPI. There is no browser-only fallback when the API is unavailable.
+Open `http://127.0.0.1:5173/`. The development server proxies `/api` to `http://127.0.0.1:8000`. To use another backend, set `VITE_BACKEND_URL` when starting Vite. A separately hosted build can use `VITE_API_BASE_URL` at build time, or its host must reverse-proxy `/api` to the backend (`aasd`). There is no browser-only fallback when the API is unavailable.
 
 ## Canonical data
 
-`monolith_workspaces` stores the Monolith workspace as one revisioned aggregate. Its journals, subledgers, planning data, preferences, command receipts, and audit events commit together. SQLite and PostgreSQL use the existing SQLAlchemy database manager. Each command uses a compare-and-swap update on the revision, preventing simultaneous writers from overwriting one another.
+`monolith_workspaces` stores the Monolith workspace as one revisioned aggregate. Its journals, subledgers, planning data, preferences, command receipts, and audit events commit together. SQLite and PostgreSQL use the backend's store adapters. Each command uses a compare-and-swap update on the revision, preventing simultaneous writers from overwriting one another.
 
-The first read seeds the workspace from `backend/app/monolith_seed.json`, extracted from the supplied UI's example data. The source-data label is visible in the interface. Subsequent reads use the saved company file; refreshing the browser or restarting the backend does not reseed it.
+The first read seeds the workspace from `backend/internal/app/seeddata/monolith_seed.json`, extracted from the supplied UI's example data. The source-data label is visible in the interface. Subsequent reads use the saved company file; refreshing the browser or restarting the backend does not reseed it.
 
 This workspace has its own chart, USD currency, and October 2026 period. It is separate from the older six regional company entities and their existing journal tables, MCP tools, and APIs. It does not migrate, relabel, or overwrite those companies. Reports and exports project the canonical Monolith journals. Existing frontend sample constants remain fixtures for unit tests and historical comparison examples, not the live workspace store.
 
@@ -67,7 +66,7 @@ The UUID identifies one operation. Repeating the same command and UUID returns t
 | `budget.save`, `forecast.save` | Save validated plans, scenarios, drivers, and cell overrides. Additional budget rows are planning allocations, not new GL accounts. |
 | `preferences.update` | Save language, theme, font family, and font size using the supported options. |
 
-Monetary inputs are checked with Python `Decimal` at four decimal places and rejected if negative where inappropriate, non-finite, or outside the supported range. The JSON UI contract uses numbers. Percentage and asset-life fields have additional bounds. Journal attachment bytes are saved with the journal and their hashes are recomputed by the server.
+Monetary inputs are checked as exact decimals at four decimal places and rejected if negative where inappropriate, non-finite, or outside the supported range. The JSON UI contract uses numbers. Percentage and asset-life fields have additional bounds. Journal attachment bytes are saved with the journal and their hashes are recomputed by the server.
 
 Authentication and local account setup are documented in [auth-implementation.md](auth-implementation.md).
 
@@ -77,7 +76,7 @@ New accounting and planning audit events receive a server timestamp and SHA-256 
 
 ```bash
 # From backend/
-uv run pytest tests -q
+go test ./...
 
 # From frontend/
 npm run test:monolith

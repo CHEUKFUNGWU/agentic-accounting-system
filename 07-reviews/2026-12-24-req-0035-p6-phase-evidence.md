@@ -1,6 +1,6 @@
-# REQ-0035 P6 phase evidence (in progress)
+# REQ-0035 P6 phase evidence
 
-Date: started 2026-12-24 on branch `req-0035/p6` from `main` at `6a53ee7`. Phase evidence for [ADR-0002 §3 P6](../03-planning/adr-0002-backend-golang-migration.md#p6-對拍驗收切換與除役), opened at the owner's request on 2026-12-24 ("開始P6"). This record is written as the phase proceeds; it is not a completion claim.
+Date: started 2026-12-24 on branch `req-0035/p6` from `main` at `6a53ee7`. Phase evidence for [ADR-0002 §3 P6](../03-planning/adr-0002-backend-golang-migration.md#p6-對拍驗收切換與除役), opened at the owner's request on 2026-12-24 ("開始P6"). The phase completed on 2026-12-25 with the owner's cutover approval ([SRC-0031](../01-inputs/2026-12-25-req-0035-p6-cutover-approval.md)); see [cutover](#cutover). Paths written before the cutover say `backend-go/`; that directory is now `backend/`.
 
 ## Scope and gate
 
@@ -10,12 +10,12 @@ ADR-0002 §3 P6 scope, with where each part stands:
 | --- | --- |
 | Full control-matrix counterexample rerun | Done: see [counterexamples](#control-matrix-counterexamples). No failing case; B06, B10 and B11 stay partial and B08, B12 not applicable, each waiting on a requirement outside REQ-0035 |
 | Seeded-scenario differential, Python vs Go | Done: see [differential](#seeded-scenario-differential) |
-| AGENTS.md, docs and deployment docs | Not started: changes with the cutover, after the owner approves it (ADR-0002 §8) |
-| Delete Python `backend/` | Not started: destructive, needs the owner's confirmation at the time (ADR-0002 status line, work order) |
+| AGENTS.md, docs and deployment docs | Done at the cutover: see [cutover](#cutover) |
+| Delete Python `backend/` | Done at the cutover with the owner's confirmation ([SRC-0031](../01-inputs/2026-12-25-req-0035-p6-cutover-approval.md)) |
 | Desktop shell health check points at the Go binary | Done on this branch: see [desktop](#desktop-shell-and-single-binary) |
 | Desktop single-binary build | `aasd` verified as one static binary per OS; the webview shell build itself not run: see [desktop](#desktop-shell-and-single-binary) |
 
-Gate: owner approves cutover and decommissioning; zero failing control-matrix counterexamples; every §3.1 finding ticked or deferred with the owner's consent.
+Gate: owner approves cutover and decommissioning; zero failing control-matrix counterexamples; every §3.1 finding ticked or deferred with the owner's consent. All three met on 2026-12-25.
 
 §3.1 findings: every backend finding in both review records is ticked. The three unticked boxes are BL-15, BL-16 and BL-19, all in the Monolith frontend, which ADR-0002 §3.1 places outside this migration ("前端（不在本遷移內）… 另行排程"). The owner consented to that deferral on 2026-12-24 ([SRC-0030](../01-inputs/2026-12-24-req-0035-p6-owner-decisions.md)); the three findings stay unticked in the audit record and are scheduled separately.
 
@@ -85,6 +85,22 @@ The reference's own suite: `uv run --extra dev pytest -q` gives 299 passed, 1 fa
 - `CGO_ENABLED=0 go build -trimpath ./cmd/aasd` builds one statically linked binary for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64 and windows/amd64 (28 to 30 MB each). The linux/amd64 binary started on an empty data directory and answered on `/api/v1`.
 - Not run: the mygo webview shell build (`mygo build`) and embedding aasd in it. ADR-0002 leaves embedding as something to evaluate after P6.
 
+## Cutover
+
+Approved by the owner on 2026-12-25 ([SRC-0031](../01-inputs/2026-12-25-req-0035-p6-cutover-approval.md)), on branch `req-0035/p6-cutover` from `main` at `94365a8` (PR #8 merged).
+
+| Step | Result |
+| --- | --- |
+| Agent account commands | Deleting the Python CLI would have left no way to connect or govern agents (P5 ported only `create-user` and `reset-password`). `aasd auth create-agent`, `issue-key`, `revoke-key`, `suspend` and `terminate-sessions` were ported first, with the reference's refusals and auth events; `TestAuthAgentKeyLifecycle` checks issue, overlapping rotation, revoke and suspend against a running server, and `TestAuthTerminateSessionsSignsOut` and `TestAuthAgentRefusals` the rest |
+| Delete Python `backend/` | Removed. The last commit with both trees is `94365a8` |
+| Rename `backend-go/` to `backend/` | Done. Module path `github.com/CHEUKFUNGUWU/agentic-accounting-system/backend` ; it keeps its existing spelling `CHEUKFUNGUWU`, which differs from the GitHub account name `CHEUKFUNGWU`, unchanged. In-code path references updated. The SQL migration comments that name `backend-go/fixtures/...` are left as written, so no migration file changes |
+| Fixture generators | Kept in `backend/tools/` as a historical record with a README: they document fixture provenance and the REST normalization rules, and run only from a checkout of `94365a8` |
+| AGENTS.md, rules, README, docs | Commands and layout switched to Go: AGENTS.md, `00-rules/engineering-workflow.md`, root README, `backend/README.md`, `docs/auth-implementation.md`, `docs/monolith-backend.md`, the seed path in `docs/ui-prototype/`. `docs/ARCHITECTURE.md`, `AUTH.md` and `UML.md` describe the Python design in detail; each now opens with a note that its file names refer to the deleted reference, rather than being rewritten |
+| Deployment files | The repository has no Dockerfile, compose file or service unit; the deployment instructions are the run and account sections of `backend/README.md` and `docs/auth-implementation.md` |
+| Desktop shell | `frontend/main.go` already probes aasd on `127.0.0.1:8000` (above) |
+
+Not done, recorded: the mygo webview shell build is still not run; a single transaction around `suspend` (status, sessions, event) and `reset-password`, as in P5's residual note.
+
 ## Three-axis review
 
 - Spec: ADR-0002 §3 P6 items covered on this branch: the counterexample rerun, the differential, the desktop health check and the single-binary build check. AGENTS.md, docs and deployment docs, and deleting `backend/`, wait on the owner's cutover approval (ADR-0002 §8, work order).
@@ -102,5 +118,6 @@ The reference's own suite: `uv run --extra dev pytest -q` gives 299 passed, 1 fa
 | Same, after adding B04 and B14 | PASS on both databases; `go test -race ./internal/api/ -run TestCounterexample` PASS |
 | Python reference: every `tools/gen_*.py` regenerated, `pytest -q` | 0 fixture changes; 299 passed, 1 clock-dependent failure (see differential) |
 | `/code-review` (low) over `6a53ee7..` in `backend-go` | No correctness findings. One question (a whitespace-only amount) answered above |
+| Cutover branch: `gofmt -l .`, `go vet ./...`, `go build ./...`, `go test ./...` on SQLite and PostgreSQL 16, from `backend/` after the rename | See the cutover PR |
 | `go test -race ./internal/api/ -run TestCounterexampleB03 -count=3` | PASS |
 | `go vet ./internal/api` (backend-go), `go vet .` (frontend shell) | PASS |

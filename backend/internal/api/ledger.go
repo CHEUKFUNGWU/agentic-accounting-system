@@ -1,0 +1,394 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/app"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/domain/ledger"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/store"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/mcpserver"
+)
+
+func (s *Server) chartAndLines(r *http.Request, entity string) ([]ledger.Account, []ledger.Line, error) {
+	chart, err := s.deps.Store.Chart(r.Context(), entity, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, err := s.deps.Store.LedgerLines(r.Context(), store.LedgerLinesQuery{EntityCode: entity})
+	if err != nil {
+		return nil, nil, err
+	}
+	lines := make([]ledger.Line, 0, len(rows))
+	for _, row := range rows {
+		l, err := app.LedgerLineOf(row)
+		if err != nil {
+			return nil, nil, err
+		}
+		lines = append(lines, l)
+	}
+	return chart, lines, nil
+}
+
+func queryDefault(r *http.Request, key, def string) string {
+	v := r.URL.Query().Get(key)
+	if v == "" {
+		return def
+	}
+	return v
+}
+
+func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request) {
+	entity := chi.URLParam(r, "entityCode")
+	rows, err := s.deps.Store.TrialBalance(r.Context(), entity)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"accounts": mcpserver.AccountDicts(rows)})
+}
+
+func (s *Server) handleChart(w http.ResponseWriter, r *http.Request) {
+	entity := chi.URLParam(r, "entityCode")
+	include, _ := strconv.ParseBool(queryDefault(r, "include_inactive", "false"))
+	chart, err := s.deps.Store.Chart(r.Context(), entity, include)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	if chart == nil {
+		chart = []ledger.Account{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"accounts": chart})
+}
+
+func (s *Server) handlePutAccount(w http.ResponseWriter, r *http.Request) {
+	entity := chi.URLParam(r, "entityCode")
+	code := chi.URLParam(r, "accountCode")
+	body, _, ae := decodeJSONObject(w, r)
+	if ae != nil {
+		writeAPIError(w, ae)
+		return
+	}
+	if _, ok := body["account_code"]; !ok {
+		body["account_code"] = code
+	} else {
+		body["account_code"] = code
+	}
+	payloadBytes, _ := json.Marshal(body)
+	var payload ledger.AccountPayload
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		internalServerError(w)
+		return
+	}
+	acct, err := s.deps.Store.UpsertAccount(r.Context(), entity, payload, pyISO(s.deps.now()))
+	if err != nil {
+		writeDetail(w, http.StatusBadRequest, ledgerErrorMessage(err))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"account": acct})
+}
+
+func (s *Server) handleTaxCodes(w http.ResponseWriter, r *http.Request) {
+	entity := chi.URLParam(r, "entityCode")
+	rows, err := s.deps.Store.ListTaxCodes(r.Context(), entity)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	out := make([]any, 0, len(rows))
+	for _, t := range rows {
+		out = append(out, map[string]any{
+			"description": t.Description, "rate": t.Rate,
+			"recoverable_pct":      t.RecoverablePct,
+			"statutory_return_box": t.StatutoryReturnBox,
+			"tax_account_code":     t.TaxAccountCode, "tax_code": t.TaxCode,
+			"tax_mechanism": t.TaxMechanism,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tax_codes": out})
+}
+
+func (s *Server) handleCounterparties(w http.ResponseWriter, r *http.Request) {
+	entity := chi.URLParam(r, "entityCode")
+	qtype := r.URL.Query().Get("counterparty_type")
+	rows, err := s.deps.Store.ListCounterparties(r.Context(), entity, qtype)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	out := make([]any, 0, len(rows))
+	for _, c := range rows {
+		out = append(out, map[string]any{
+			"counterparty_id": c.CounterpartyID, "counterparty_type": c.CounterpartyType,
+			"country_code": c.CountryCode, "legal_name": c.LegalName,
+			"tax_id_number": c.TaxIDNumber, "withholding_rule": c.WithholdingRule,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"counterparties": out})
+}
+
+func (s *Server) handlePeriods(w http.ResponseWriter, r *http.Request) {
+	entity := chi.URLParam(r, "entityCode")
+	rows, err := s.deps.Store.Periods(r.Context(), entity)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	out := make([]ledger.PeriodView, 0, len(rows))
+	for _, p := range rows {
+		out = append(out, ledger.ViewOf(p))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"periods": out})
+}
+
+func (s *Server) handleTrialBalance(w http.ResponseWriter, r *http.Request) {
+	entity, ok := requiredQuery(w, r, "entity_code")
+	if !ok {
+		return
+	}
+	period := queryDefault(r, "period", "2026-10")
+	chart, lines, err := s.chartAndLines(r, entity)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	rows, err := ledger.TrialBalance(chart, lines, entity, period)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	proof, err := ledger.AssertTrialBalance(entity, period, lines)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"entity_code": entity, "period": period, "rows": rows, "proof": proof,
+	})
+}
+
+func (s *Server) handleTrialBalanceProof(w http.ResponseWriter, r *http.Request) {
+	entity := chi.URLParam(r, "entityCode")
+	period := queryDefault(r, "period", "2026-10")
+	rows, err := s.deps.Store.LedgerLines(r.Context(), store.LedgerLinesQuery{EntityCode: entity})
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	lines := make([]ledger.Line, 0, len(rows))
+	for _, row := range rows {
+		l, err := app.LedgerLineOf(row)
+		if err != nil {
+			internalServerError(w)
+			return
+		}
+		lines = append(lines, l)
+	}
+	proof, err := ledger.AssertTrialBalance(entity, period, lines)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, proof)
+}
+
+func (s *Server) handleAccountLedger(w http.ResponseWriter, r *http.Request) {
+	entity := r.URL.Query().Get("entity_code")
+	code := chi.URLParam(r, "accountCode")
+	period := queryDefault(r, "period", "2026-10")
+	chart, lines, err := s.chartAndLines(r, entity)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	report, err := ledger.AccountLedger(chart, lines, entity, code, period)
+	if err != nil {
+		writeDetail(w, http.StatusNotFound, ledgerErrorMessage(err))
+		return
+	}
+	// Attach voucher_no from the journal rows (the reference's post-read map).
+	journals, err := s.deps.Store.Journals(r.Context(), store.JournalsQuery{EntityCode: entity})
+	if err == nil {
+		byID := make(map[string]any, len(journals))
+		for _, j := range journals {
+			byID[snapStr(j, "journal_id")] = snapOpt(j, "voucher_no")
+		}
+		for i := range report.Movements {
+			if v, ok := byID[report.Movements[i].JournalID]; ok && v != nil {
+				if str, ok := v.(string); ok {
+					report.Movements[i].VoucherNo = &str
+				}
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
+func (s *Server) handleCashFlowBreakdown(w http.ResponseWriter, r *http.Request) {
+	entity, ok := requiredQuery(w, r, "entity_code")
+	if !ok {
+		return
+	}
+	period := queryDefault(r, "period", "2026-10")
+	chart, lines, err := s.chartAndLines(r, entity)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	periods, err := s.deps.Store.Periods(r.Context(), entity)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	report, err := ledger.CashFlowBreakdown(chart, lines, periods, entity, period)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	if ent, err := s.deps.Store.Entity(r.Context(), entity); err == nil {
+		cur := ent.Currency
+		report.Currency = &cur
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
+func (s *Server) handleLedgerJournals(w http.ResponseWriter, r *http.Request) {
+	s.journalMu.RLock()
+	journals := make([]any, 0, len(s.journalOrder))
+	for _, id := range s.journalOrder {
+		if j, ok := s.journalCache[id]; ok {
+			journals = append(journals, j)
+		}
+	}
+	s.journalMu.RUnlock()
+	events, err := s.deps.Store.RecentOutboxEvents(r.Context(), 20)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	if events == nil {
+		events = []store.OutboxEventRow{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"journals": journals, "recent_outbox_events": events,
+	})
+}
+
+func (s *Server) handlePendingJournals(w http.ResponseWriter, r *http.Request) {
+	entity := r.URL.Query().Get("entity_code")
+	journals, err := s.deps.Store.Journals(r.Context(), store.JournalsQuery{EntityCode: entity})
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	pending := make([]any, 0)
+	for _, j := range journals {
+		st := snapStr(j, "status")
+		if st == "PENDING_CHECKER" || st == "AWAITING_CPA" {
+			pending = append(pending, j)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"pending_count": len(pending), "journals": pending})
+}
+
+func (s *Server) handleClosePeriod(w http.ResponseWriter, r *http.Request) {
+	p := principalFromContext(r.Context())
+	if p == nil || !(p.Position.CanReview || p.Position.IsHuman) {
+		writeDetail(w, http.StatusForbidden, "NOT_AUTHORIZED_TO_CLOSE: "+p.Row.PrincipalKey+" 不能執行結帳。")
+		return
+	}
+	// The fixtures reach this route only through the MFA guard, which refuses
+	// before handler dispatch. Persisting the close needs a store command that
+	// the current store seam does not expose yet; fail closed rather than
+	// claim a lock that was not persisted.
+	internalServerError(w)
+}
+
+func (s *Server) handleReportingPack(w http.ResponseWriter, r *http.Request) {
+	entity := chi.URLParam(r, "entityCode")
+	period := chi.URLParam(r, "period")
+	res, err := app.GenerateReport(r.Context(), s.deps.Store, entity, period)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	if res.Status == "ERROR" {
+		writeDetail(w, http.StatusNotFound, res.Reason)
+		return
+	}
+	writeJSON(w, http.StatusOK, res.Pack)
+}
+
+func (s *Server) handleReportingLock(w http.ResponseWriter, r *http.Request) {
+	entity := chi.URLParam(r, "entityCode")
+	period := chi.URLParam(r, "period")
+	p := principalFromContext(r.Context())
+	if p == nil || p.Position.PositionID != "CPA_ADVISOR" && p.Position.PositionID != "FOUNDER_DIRECTOR" {
+		pack, err := app.GenerateReport(r.Context(), s.deps.Store, entity, period)
+		if err != nil || pack.Pack == nil {
+			internalServerError(w)
+			return
+		}
+		// reference's lock_and_sign_reporting_pack checks HUMAN_CPA role
+		writeDetail(w, http.StatusBadRequest, "UNAUTHORIZED_SIGNER: Principal '"+p.Row.PrincipalKey+"' is not an authorized HUMAN_CPA.")
+		return
+	}
+	res, err := app.GenerateReport(r.Context(), s.deps.Store, entity, period)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	if res.Pack == nil {
+		writeDetail(w, http.StatusBadRequest, res.Reason)
+		return
+	}
+	event := &store.OutboxEvent{
+		EventID: s.deps.newID(), EventType: "period.reviewed_and_locked",
+		EntityCode: entity, AggregateID: entity + "-" + period,
+		Payload:   []byte(`{"signed_by":"` + p.Row.DisplayName + `","period":"` + period + `"}`),
+		CreatedAt: pyISO(s.deps.now()),
+	}
+	if err := s.deps.Store.SetReportingStatus(r.Context(), entity, "REVIEWED_AND_LOCKED", event); err != nil {
+		internalServerError(w)
+		return
+	}
+	after, err := app.GenerateReport(r.Context(), s.deps.Store, entity, period)
+	if err != nil || after.Pack == nil {
+		internalServerError(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"reporting_pack": after.Pack})
+}
+
+func ledgerErrorMessage(err error) string {
+	text := err.Error()
+	if i := strings.Index(text, ": "); i >= 0 {
+		head := text[:i]
+		if head != "" && strings.ToLower(head) == head && !strings.Contains(head, " ") {
+			return text[i+2:]
+		}
+	}
+	return text
+}
+
+func internalServerError(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusInternalServerError)
+	_, _ = w.Write([]byte("Internal Server Error"))
+}
+
+func pyISO(t time.Time) string {
+	t = t.UTC()
+	base := t.Format("2006-01-02T15:04:05")
+	if t.Nanosecond() != 0 {
+		base += fmt.Sprintf(".%06d", t.Nanosecond()/1000)
+	}
+	return base + "+00:00"
+}

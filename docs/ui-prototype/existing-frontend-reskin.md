@@ -43,7 +43,7 @@ Extension requested in [SRC-0011](../../01-inputs/2026-10-20-reskin-right-task-p
 
 ## Isolation and limitations
 
-The preview copies the existing synthetic seed from `backend/app/monolith_seed.json`, adds the same two accounts as backend `initial_state()`, and changes only preview metadata, initial appearance options and revision. It never reads a real database. `seed.json` is a fixture snapshot, not a new canonical product dataset.
+The preview copies the existing synthetic seed from `backend/internal/app/seeddata/monolith_seed.json`, adds the same two accounts as backend `initial_state()`, and changes only preview metadata, initial appearance options and revision. It never reads a real database. `seed.json` is a fixture snapshot, not a new canonical product dataset.
 
 A preview-only fetch adapter is installed before mounting the App. It returns isolated in-memory workspace reads, permits validated appearance/language preferences, and rejects every business command and unknown fetch destination, including absolute URLs. It never delegates to network fetch. The local principal exposes the existing editors for visual inspection; visible save/approve/payment buttons do not imply permission to write. Trying them displays the read-only error through the existing application error handling. Offline exports retain existing behavior and contain demonstration data only.
 

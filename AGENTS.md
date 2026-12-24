@@ -37,8 +37,8 @@ Before reporting done:
 
 | Purpose | Command |
 | --- | --- |
-| Backend tests | `cd backend && uv run --extra dev pytest -q` |
-| Backend lint | `cd backend && uv run --extra dev ruff check <touched files>`; the codebase has existing lint debt, so add no new errors |
+| Backend tests | `cd backend && go test ./...`; both databases: `AAS_TEST_PG_DSN=postgres://localhost/<db>?sslmode=disable go test ./...` |
+| Backend checks | `cd backend && gofmt -l . && go vet ./...` (gofmt must print nothing) |
 | Frontend build | `cd frontend && npm run build:web` |
 | Frontend tests | `cd frontend && npm run test:monolith` |
 
@@ -52,7 +52,7 @@ Before reporting done:
 | Requirement status (only here) | [requirement pool](04-requirement-pool/requirement-pool.md) |
 | Spec and tickets for one requirement | `05-requirements/req-XXXX-short-name/` |
 | Audit findings, reviews, acceptance evidence | `07-reviews/` |
-| Backend: FastAPI, SQLAlchemy, MCP servers | `backend/app/`, tests in `backend/tests/` |
+| Backend: Go (`aasd`), REST, MCP servers, ledger store | `backend/` ([README](backend/README.md)), tests beside the code as `*_test.go`; golden fixtures in `backend/fixtures/` |
 | Frontend: React (Monolith UI) | `frontend/src/` |
 
 ## Hard boundaries
