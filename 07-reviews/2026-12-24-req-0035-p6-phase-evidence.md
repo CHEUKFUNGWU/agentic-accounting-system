@@ -8,8 +8,8 @@ ADR-0002 §3 P6 scope, with where each part stands:
 
 | Part | State |
 | --- | --- |
-| Full control-matrix counterexample rerun | In progress: see [counterexamples](#control-matrix-counterexamples). Three failing cases wait on owner decisions |
-| Seeded-scenario differential, Python vs Go | Not started: running the frozen Python reference needs its dependencies installed from `backend/pyproject.toml`, which waits on the owner's yes |
+| Full control-matrix counterexample rerun | In progress: see [counterexamples](#control-matrix-counterexamples). No failing case left; B04 and B14 still lack a combined test |
+| Seeded-scenario differential, Python vs Go | Done: see [differential](#seeded-scenario-differential) |
 | AGENTS.md, docs and deployment docs | Not started: changes with the cutover, after the owner approves it (ADR-0002 §8) |
 | Delete Python `backend/` | Not started: destructive, needs the owner's confirmation at the time (ADR-0002 status line, work order) |
 | Desktop shell health check points at the Go binary | Done on this branch: see [desktop](#desktop-shell-and-single-binary) |
@@ -17,7 +17,7 @@ ADR-0002 §3 P6 scope, with where each part stands:
 
 Gate: owner approves cutover and decommissioning; zero failing control-matrix counterexamples; every §3.1 finding ticked or deferred with the owner's consent.
 
-§3.1 findings: every backend finding in both review records is ticked. The three unticked boxes are BL-15, BL-16 and BL-19, all in the Monolith frontend, which ADR-0002 §3.1 places outside this migration ("前端（不在本遷移內）… 另行排程"). The gate still needs the owner's explicit consent to that deferral. To confirm.
+§3.1 findings: every backend finding in both review records is ticked. The three unticked boxes are BL-15, BL-16 and BL-19, all in the Monolith frontend, which ADR-0002 §3.1 places outside this migration ("前端（不在本遷移內）… 另行排程"). The owner consented to that deferral on 2026-12-24 ([SRC-0030](../01-inputs/2026-12-24-req-0035-p6-owner-decisions.md)); the three findings stay unticked in the audit record and are scheduled separately.
 
 ## Control-matrix counterexamples
 
@@ -37,18 +37,45 @@ Cases B01 to B14 from [accounting-control-matrix.md](../03-planning/accounting-c
 | B10 company A credential reaches company B, guessed IDs | Unknown entity refused (`vouchers_flow_refusals` golden); unknown voucher IDs 404 | Partial: principals are not company-scoped yet (REQ-0003, REQ-0023), so cross-company isolation cannot be tested |
 | B11 reuse of an old approval after revocation or policy change | Revoked credential refused (`TestWallRefusesHumanCredential`, P4 revocation evidence); no automatic policies (REQ-0007) | Partial: policy part not applicable until REQ-0007 |
 | B12 partly failed batch | No batch endpoint on REST or MCP | Not applicable |
-| B13 oversized, missing-field and malformed-amount requests | `TestCounterexampleB13MalformedInputIsRefused`: missing lines and empty amounts refused | FAIL, three cases, pending owner decisions below |
+| B13 oversized, missing-field and malformed-amount requests | `TestCounterexampleB13MalformedInputIsRefused` (missing lines, empty, NaN, Infinity, text, out-of-range and over-precise amounts on create and update, a 64 MiB body); `TestValidateLineAmounts`; MCP `TestCreateVoucherGuards` | PASS after the fixes below |
 | B14 resend of an in-flight command after backup restore | Store `BackupRestoreRoundTrip`, `ReceiptsIdempotent` | Partial: no combined restore-then-resend test yet. To add |
 
-### Failing counterexamples (owner decisions needed)
+### B13 fixes (owner decision 2026-12-24)
 
-The Python reference behaves the same way in all three (observed in `backend/app/core/vouchers.py` `parse_lines` and `q4`), so the Go port matches the frozen contract. Fixing them changes that contract, which the work order reserves to the owner.
+The Python reference behaves as below in all three cases (`backend/app/core/vouchers.py` `parse_lines` and `q4`), so the Go port first matched the frozen contract. The owner chose to fix them on Go ([SRC-0030](../01-inputs/2026-12-24-req-0035-p6-owner-decisions.md)). The frozen Python reference is not changed.
 
-- **P6-CX-01: non-numeric amounts answer 500.** `"NaN"`, `"Infinity"` and `"ten"` as a line amount reach an unhandled decimal error and the server answers 500 with no detail. Nothing is written. Recommended: refuse with 400 and a line-numbered message, like the other line refusals.
-- **P6-CX-02: amounts with more than four decimal places are rounded and accepted.** `"10.00001"` is stored as `10.0000` without an error (control C01: precision must be explicit). Recommended: refuse with 400 instead of rounding.
-- **P6-CX-03: REST JSON bodies have no size limit.** A body over 64 MiB was accepted (the MCP surface caps at 64 MiB; multipart uploads have their own path). Recommended: cap REST JSON bodies, for example at 1 MiB, and answer 413.
+| ID | Before (Python and Go) | After (Go) |
+| --- | --- | --- |
+| P6-CX-01 | `"NaN"`, `"Infinity"`, `"ten"` as a line amount: unhandled decimal error, 500 with no detail | 400 `第 N 行借方金額不是有效的數字。` (or 貸方). An amount too large for the 28-digit context at four places, which also answered 500, gets 400 `…金額超出支援的範圍。` |
+| P6-CX-02 | `"10.00001"` stored as `10.0000` without an error (control C01) | 400 `第 N 行借方金額超過四位小數；請輸入最多四位小數的金額。` Trailing zeros past the fourth place (`10.000000`) stay accepted, since the value is exact |
+| P6-CX-03 | REST JSON bodies had no size limit; 64 MiB was accepted | 413 `REQUEST_TOO_LARGE: request body exceeds 1 MiB.` on every REST JSON body. Multipart uploads keep their 32 MiB form limit; the MCP surface keeps its 64 MiB cap |
 
-The tests for these cases are written and skipped with these IDs until the owner decides.
+Where: `voucher.ValidateLineAmounts` (`internal/core/domain/voucher/amounts.go`) runs before the reference's `ParseLines` on REST voucher create and update and on the MCP voucher tools (`parseAndBalance`). `ParseLines` itself stays the reference port, so the domain parity fixtures (`parse_garbage_amount` still expects the reference's decimal error) are unchanged. The body cap is `readJSONBody` in `internal/api/jsonutil.go`, used by both JSON decode helpers. No REST golden step sends these inputs, so no golden fixture or divergence entry changes.
+
+Not changed, recorded: other amount inputs outside voucher lines keep their existing handling. The AJE amount already refuses a non-decimal with 400 `Invalid amount: …` and rounds past four places half-up, as the reference does; Monolith commands already refuse non-finite amounts with 422 `INVALID_AMOUNT`. 1 MiB is well above any Monolith command seen in the fixtures (`bank.batch` and `budget.save` are the largest).
+
+## Seeded-scenario differential
+
+The owner approved installing the frozen reference's dependencies on 2026-12-24 ([SRC-0030](../01-inputs/2026-12-24-req-0035-p6-owner-decisions.md)). Run on branch `req-0035/p6`, Python 3.13 with `uv sync --extra dev` from `backend/uv.lock`.
+
+Method: every golden fixture generator was rerun against the frozen Python reference into the working tree, then `git status` checked for any changed fixture, and the Go suites replayed the same fixtures. The REST generator seeds a fresh reference database per case, starts the real FastAPI app under uvicorn and drives each case's steps; `TestRESTGolden` seeds aasd the same way and replays the steps.
+
+| Generator (Python reference) | Output | Fixtures changed on regeneration | Go replay |
+| --- | --- | --- | --- |
+| `gen_fixtures.py` (money) | 147 | 0 | `money` `TestGoldenFixtures` PASS |
+| `gen_ledger.py` | 141 | 0 | `ledger` PASS |
+| `gen_localization.py` | 33 | 0 | `localization` PASS |
+| `gen_pack.py`, `gen_reporting.py` | 15 + 15 | 0 | `reporting` PASS |
+| `gen_positions.py` | 175 | 0 | `positions` PASS |
+| `gen_posting.py` | 63 | 0 | `posting` PASS |
+| `gen_vouchers.py` | 172 | 0 | `voucher` PASS |
+| `gen_workflow.py` | 45 | 0 | `workflow` PASS |
+| `gen_mcp_fixtures.py` | MCP surface | 0 | `mcproles` `TestGoldenCallsMatchReference` PASS |
+| `gen_rest_fixtures.py` | 51 cases, 586 steps, 584 expected responses, 0 failed (139 s) | 0 | `TestRESTGolden` PASS: 32 cases compared, 19 skipped as registered expected divergences (BL-07, 08, 09, 10, 11, 14, 17, 20, 21, 24, 26, 27, 28, 30, 32, 33, 34, 35, 36), each with its own passing Go regression test |
+
+Result: the reference regenerates every committed fixture byte for byte, and Go matches all of them outside the registered divergences. The B13 inputs above are an intended difference by owner decision; no fixture covers them.
+
+The reference's own suite: `uv run --extra dev pytest -q` gives 299 passed, 1 failed. The failure, `test_audit_security_fixes.py::test_1_prevent_double_approval_and_duplicate_posting`, depends on the clock: the proposal is dated `date.today()` (`mcp_server.py`), so on 2026-12-24 it posts into 2026-12, while the test reads the 2026-10 trial balance. It is not a reference behaviour change and does not touch the differential; not fixed, since the reference is frozen.
 
 ## Desktop shell and single binary
 
@@ -60,6 +87,9 @@ The tests for these cases are written and skipped with these IDs until the owner
 
 | Check | Result |
 | --- | --- |
-| `go test ./internal/api/ -run TestCounterexample -count=10` | PASS (B13's three pending cases skipped) |
+| `go test ./internal/api/ -run TestCounterexample -count=10` | PASS (B13's three pending cases skipped; before the fixes) |
+| `go vet ./...`, `gofmt -l .` (backend-go) after the B13 fixes | PASS, clean |
+| `go test ./...` (SQLite) after the B13 fixes | PASS |
+| `AAS_TEST_PG_DSN=… go test ./...` (SQLite + local PostgreSQL 16) after the B13 fixes | PASS |
 | `go test -race ./internal/api/ -run TestCounterexampleB03 -count=3` | PASS |
 | `go vet ./internal/api` (backend-go), `go vet .` (frontend shell) | PASS |
