@@ -99,6 +99,8 @@ Approved by the owner on 2026-12-25 ([SRC-0031](../01-inputs/2026-12-25-req-0035
 | Deployment files | The repository has no Dockerfile, compose file or service unit; the deployment instructions are the run and account sections of `backend/README.md` and `docs/auth-implementation.md` |
 | Desktop shell | `frontend/main.go` already probes aasd on `127.0.0.1:8000` (above) |
 
+REQ-0035's status: the owner accepted the requirement as complete on 2026-12-25 ([SRC-0032](../01-inputs/2026-12-25-req-0035-completion.md)); the pool records it as `validating`, since `released` needs a live deployment.
+
 Not done, recorded: the mygo webview shell build is still not run; a single transaction around `suspend` (status, sessions, event) and `reset-password`, as in P5's residual note.
 
 ## Three-axis review
