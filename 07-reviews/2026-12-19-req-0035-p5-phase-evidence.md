@@ -88,3 +88,19 @@ Design: port the reference's `backend/app/auth_cli.py` password paths rather tha
 | Standing gate | `gofmt -l .` empty; `go vet ./...` PASS; `go test ./... -count=1` PASS on SQLite and on local PostgreSQL |
 
 Residual: reset-password runs its three store writes (secret, sessions, audit event) as three calls, where the reference commits them in one transaction; a failure after the first write is reported with what already changed. The other `auth_cli.py` actions (`create-agent`, `issue-key`, `revoke-key`, `suspend`, `terminate-sessions`) are not ported here.
+
+## Owner decisions (2026-12-24)
+
+The owner ruled on the [owner-ratification / residual items](#owner-ratification--residual-items) on 2026-12-24 ([SRC-0029](../01-inputs/2026-12-24-req-0035-p5-owner-decisions.md)), accepting the assistant's recommendation as a whole.
+
+| Item | Decision |
+| --- | --- |
+| 1. `internal/app` package | Accepted for now. Folding its rules onto `domain/workflow` and updating the design map stays follow-up refactor work |
+| 2. Finding-level cross-surface exclusion | Accepted: BL-07 and BL-17 REST cases are excluded through the MCP-registered findings, with no duplicate registry entries |
+| 3. REST voucher create idempotency | Accepted as a deliberate control-strengthening divergence from the reference |
+| 4. Remaining P2/P3 control gaps | Deferred until after P6, as its own requirement: candidate [REQ-0037](../04-requirement-pool/requirement-pool.md). The frozen contracts are unchanged in P5 |
+| 5. BL-34 REST compatibility | Accepted as recorded |
+| 6. P4 deferred polish | Accepted as recorded |
+| 7. Unverified | Kept as recorded. `build:web` now passes (follow-up run 2); the real browser session is unverified by owner decision; the live browser CORS session and the operator `pg_dump` restore flow were not run |
+
+PR #6 (branch `req-0035/p5`) was merged into `main` on 2026-12-24 at the owner's word (merge commit `334a358`). These decisions do not change REQ-0035's status or approve P6.
