@@ -1,5 +1,7 @@
 # Comprehensive UML Diagrams: Agentic Accounting System for SMEs, OPCs & Sole Proprietors
 
+> Note (2026-12-25): this document was written for the Python reference backend. Since the REQ-0035 P6 cutover the backend is Go, in `backend/` ([README](../backend/README.md)); the `backend/app/...` files, FastAPI and SQLAlchemy names below refer to that deleted implementation. The design and the external contracts it describes still apply.
+
 This document contains the complete Unified Modeling Language (UML) models tailored for **SMEs (中小企)**, **OPCs (One-Person Companies / 一人有限公司)**, and **Sole Proprietors (個體戶 / Sole Traders)**, centered on generating **Standalone Three Financial Statement Working Papers (`單體三大報表底稿`)**:
 
 1. **UML Component & Hybrid Stateless MCP Architecture Diagram**

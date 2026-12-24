@@ -1,5 +1,7 @@
 # Deep-Dive Architecture: Agentic Accounting System for SMEs, OPCs & Sole Proprietors
 
+> Note (2026-12-25): this document was written for the Python reference backend. Since the REQ-0035 P6 cutover the backend is Go, in `backend/` ([README](../backend/README.md)); the `backend/app/...` files, FastAPI and SQLAlchemy names below refer to that deleted implementation. The design and the external contracts it describes still apply.
+
 ## 1. Architectural Positioning: Autonomous Accounting Team for SMEs, OPCs & Sole Traders
 
 Small and Medium Enterprises (**SMEs 中小企**), One-Person Companies (**OPCs 一人公司**, such as Australian Single-Director Pty Ltd, US Single-Member LLC / S-Corp, HK/SG Private Limited, PRC 一人有限公司), and Sole Proprietors (**個體戶 / 獨資經營者 / Sole Traders**) do not need heavyweight multi-tier group consolidation early on. Instead, their highest-value pain points are:

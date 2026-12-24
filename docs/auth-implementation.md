@@ -4,7 +4,7 @@ Source: [AUTH.md](AUTH.md), authorized by [SRC-0004](../01-inputs/2026-10-17-aut
 
 ## Implemented
 
-- Persistent `principals`, `principal_secrets`, `api_credentials`, `auth_sessions`, `auth_events`, and `auth_throttles` tables are created additively at startup.
+- Persistent `principals`, `principal_secrets`, `api_credentials`, `auth_sessions`, `auth_events`, and `auth_throttles` tables are created by the backend's migrations (goose 0008).
 - Human passwords use Argon2id. Sessions expire after a fixed eight hours, use an opaque HttpOnly / SameSite=Strict cookie, and are stored as hashes. `/auth/me` restores the session after a reload. Cookies default to Secure.
 - Mutating cookie-authenticated requests require `X-CSRF-Token`. Login and session mutations validate browser Origin. CSRF tokens are returned in the login and `/auth/me` response and kept in browser memory. Passwords, raw session IDs, and agent keys are never stored in localStorage.
 - Failed logins use a uniform message and persistent per-account/per-connection-peer throttling. Attempts are reserved atomically before password verification. Repeated failures impose increasing cooldowns. Forwarded IP headers are not trusted automatically.
@@ -18,44 +18,43 @@ Source: [AUTH.md](AUTH.md), authorized by [SRC-0004](../01-inputs/2026-10-17-aut
 
 ## First local setup
 
-Run from the repository's `backend/` directory, using the same data directory and database settings as your backend server:
+The backend is the Go `aasd` binary since the REQ-0035 P6 cutover (2026-12-25). Run from the repository's `backend/` directory, with the same store flags as your server (`-data-dir`, `-db`, `-database-url`, `-evidence-dir`):
 
 ```bash
-uv sync --extra dev
-uv run python -m app.auth_cli create-user your-finance-login --position FINANCE_MANAGER --name "Finance operator"
-uv run python -m app.auth_cli create-user your-reviewer-login --position CPA_ADVISOR --name "External reviewer"
-uv run python -m app.auth_cli create-user your-admin-login --position ADMIN --name "System administrator"
+go run ./cmd/aasd auth create-user your-finance-login -position FINANCE_MANAGER -name "Finance operator"
+go run ./cmd/aasd auth create-user your-reviewer-login -position CPA_ADVISOR -name "External reviewer"
+go run ./cmd/aasd auth create-user your-admin-login -position ADMIN -name "System administrator"
 ```
 
-Each command prompts for a password and confirmation without echoing it. Use separate human accounts for preparation and review. Never place passwords in shell arguments or environment files committed to Git. A human finance operator needs a new principal key: the seeded `finance-manager-01` identity is an agent and cannot silently become a human.
+Each command prompts for a password and confirmation without echoing it. Use separate human accounts for preparation and review. Never place passwords in shell arguments or environment files committed to Git. A human finance operator needs a new principal key: the seeded `finance-manager-01` identity is an agent and cannot silently become a human. The seeded humans `cpa-griffin` and `founder-director-01` start with no password; `create-user` with their own key and position gives them their first one.
 
 For local HTTP development only:
 
 ```bash
 AAS_COOKIE_SECURE=false \
 AAS_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173 \
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
+go run ./cmd/aasd -addr 127.0.0.1:8000
 ```
 
 Start the frontend from `frontend/` with `npm run dev:web`. Its `/api` proxy defaults to port 8000; `VITE_BACKEND_URL` selects another backend. If you choose another frontend port, include its exact origin in `AAS_ALLOWED_ORIGINS`. For HTTPS deployments keep the default Secure cookie and configure the actual frontend origins. Human sessions last a fixed eight hours in this increment; sliding expiry in the proposal remains deferred.
 
-The CLI does not provision credentials on the user's behalf automatically. Complete the password prompts locally, then use the principal key and chosen password on the login screen.
+The command does not provision credentials on the user's behalf automatically. Complete the password prompts locally, then use the principal key and chosen password on the login screen.
 
 ## Agent onboarding and recovery
 
 Existing seeded agent identities have no usable keys until issued:
 
 ```bash
-uv run python -m app.auth_cli issue-key ar-clerk-01 --days 90
-uv run python -m app.auth_cli create-agent second-ar-agent --position AR_CLERK --name "Second AR agent"
-uv run python -m app.auth_cli issue-key second-ar-agent
-uv run python -m app.auth_cli revoke-key CREDENTIAL_ID --reason "Replaced during rotation"
-uv run python -m app.auth_cli suspend PRINCIPAL_KEY --reason "Access removed"
-uv run python -m app.auth_cli terminate-sessions HUMAN_PRINCIPAL_KEY --reason "Lost device"
-uv run python -m app.auth_cli reset-password HUMAN_PRINCIPAL_KEY --reason "Operator-verified recovery"
+go run ./cmd/aasd auth issue-key ar-clerk-01 -days 90
+go run ./cmd/aasd auth create-agent second-ar-agent -position AR_CLERK -name "Second AR agent"
+go run ./cmd/aasd auth issue-key second-ar-agent
+go run ./cmd/aasd auth revoke-key CREDENTIAL_ID -reason "Replaced during rotation"
+go run ./cmd/aasd auth suspend PRINCIPAL_KEY -reason "Access removed"
+go run ./cmd/aasd auth terminate-sessions HUMAN_PRINCIPAL_KEY -reason "Lost device"
+go run ./cmd/aasd auth reset-password HUMAN_PRINCIPAL_KEY -reason "Operator-verified recovery"
 ```
 
-The issuance command displays the raw API key once. Save it directly in the agent's secret store. Connect it with `Authorization: Bearer <issued-key>` to the matching `/mcp/<position>/` surface. Issue the replacement before revoking the old credential for uninterrupted rotation. Revocation takes a credential ID, not the raw key. Account suspension disables both session and API access; password resets revoke all of that person's existing sessions.
+The issuance command displays the raw API key once, with its credential ID. Save it directly in the agent's secret store. Connect it with `Authorization: Bearer <issued-key>` to the matching `/mcp/<position>/` surface. Issue the replacement before revoking the old credential for uninterrupted rotation. Revocation takes a credential ID, not the raw key. Account suspension disables both session and API access; password resets revoke all of that person's existing sessions.
 
 ## Remaining design scope
 

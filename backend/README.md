@@ -1,48 +1,133 @@
 # Agentic Accounting System backend
 
-FastAPI service for source documents, vouchers, ledger-derived reporting, and role-scoped MCP tools.
+The Go backend (`aasd`): REST and SSE under `/api/v1`, one MCP surface per position under `/mcp/<position>/`, the hash-chained ledger, the durable outbox and the local operator commands. It replaced the Python reference implementation at the REQ-0035 P6 cutover on 2026-12-25 ([ADR-0002](../03-planning/adr-0002-backend-golang-migration.md), [P6 evidence](../07-reviews/2026-12-24-req-0035-p6-phase-evidence.md)). The external contracts the migration froze still hold: REST `/api/v1`, MCP `/mcp/<position>/`, the database schema and the hash-chain format. Interfaces are specified in the [work package design](../05-requirements/req-0035-backend-go-migration/design.md).
 
-## Current capabilities
+Comments that name `backend/app/...` Python files refer to the deleted reference. Read them in the history before the cutover (`git show 94365a8:backend/app/<file>`).
 
-- Source-document capture and attachment retrieval.
-- Draft vouchers, submission, separate review, and hash-linked posting.
-- Chart of accounts, fiscal periods, counterparties, tax codes, ledger movements, and trial balances.
-- Standalone income statement, balance sheet, cash flow statement, and supporting schedules.
-- Ten MCP role surfaces, with position-specific tool registration and audit records.
+## Commands
 
-The implementation is maintained in [main.py](app/main.py), [api_documents.py](app/api_documents.py), [api_vouchers.py](app/api_vouchers.py), and [mcp_roles.py](app/mcp_roles.py).
+| Purpose | Command (from `backend/`) |
+| --- | --- |
+| Build | `go build ./...` |
+| Vet | `go vet ./...` |
+| Test (SQLite half always runs) | `go test ./...` |
+| Test both databases | `AAS_TEST_PG_DSN=postgres://localhost/aas_req0035_test?sslmode=disable go test ./...` |
+| Formatting check | `gofmt -l .` (must print nothing) |
+| Run the server | `go run ./cmd/aasd` |
+| Build one static binary | `CGO_ENABLED=0 go build -trimpath ./cmd/aasd` |
 
-## Local development
+Standards: gofmt-clean, `go vet` clean, no new dependencies without a
+recorded reason. `shopspring/decimal` may be imported only inside
+`internal/core/money` (enforced by a test).
 
-Run from `backend/`:
+## Layout
 
-```bash
-uv sync --extra dev
-uv run python -m app.auth_cli create-user your-finance-login --position FINANCE_MANAGER
-AAS_COOKIE_SECURE=false uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+cmd/aasd/             composition root (config, wiring, lifespan)
+migrations/           goose SQL migrations 0001..0009, embedded (P2)
+fixtures/             golden fixtures + divergences.yaml (expected-divergence registry)
+internal/
+  core/money/         exact-decimal value type; Python Decimal parity rules
+  core/chain/         hash chain: canonicalization, append, verify (P2)
+  core/domain/        pure accounting rules, no I/O (P1)
+    voucher/ posting/ ledger/ positions/ workflow/ reporting/ localization/
+  core/store/         the Store seam: interface + pgx and sqlite adapters (P2)
+  mcpserver/          MCP tool implementations: shared bodies over Store +
+                      pure domain, frozen tool metadata (P4, delivered)
+  mcproles/           per-position streamable-HTTP servers (go-sdk), the
+                      aas1. credential wall with argon2 verification, the
+                      exposure matrix and per-call audit (P4, delivered)
+  api/                REST/SSE adapters (P5)
+  app/                application services composed by the composition root
+  orchestrator/       durable outbox + dispatcher (P5)
+  fixture/            golden-fixture harness + divergence registry
 ```
 
-The provisioning command securely prompts for a password. Sign in with that principal key at the default frontend. For the complete reviewer/admin setup, see [authentication setup](../docs/auth-implementation.md). `AAS_COOKIE_SECURE=false` is only for local HTTP development.
+## Running
 
-The default company file uses SQLite. Set `AGENTIC_ACCOUNTING_DATA_DIR` to choose a local data directory. `DATABASE_URL` selects an explicit database connection instead.
+`go run ./cmd/aasd` (or the built `aasd` binary) serves `/api/v1` and `/mcp/<position>/` on `127.0.0.1:8000`.
 
-Reporting is available at `/api/v1/reporting/{entity_code}/{period}`. MCP endpoints use `/mcp/<position>/`, such as `/mcp/ap-clerk/`; the former shared `/mcp` surface has been removed. The development inventory is available at `/api/v1/mcp/surfaces`.
+| Setting | Flag | Environment |
+| --- | --- | --- |
+| Listen address | `-addr` | `AASD_ADDR` |
+| Data directory (SQLite company file and evidence) | `-data-dir` | `AGENTIC_ACCOUNTING_DATA_DIR`; default is the OS application-data folder |
+| SQLite file, evidence folder | `-db`, `-evidence-dir` | |
+| PostgreSQL instead of SQLite | `-database-url` | `DATABASE_URL` |
+| Cookie `Secure` flag | | `AAS_COOKIE_SECURE=false` for local HTTP only |
+| Allowed browser origins | | `AAS_ALLOWED_ORIGINS` |
 
-## Monolith frontend integration
+For local development with the frontend dev server:
 
-The default Monolith UI uses `/api/v1/monolith/workspace` and `/api/v1/monolith/commands`. This persistent workspace supports its journal, subledger, reconciliation, tax-provision, asset, close, budget, forecast, preference, and audit workflows. It is initially seeded from the supplied demonstration dataset and remains separate from the existing regional company records. See [the contract and setup](../docs/monolith-backend.md).
-
-## Verification
-
-```bash
-uv run pytest tests -q
+```sh
+AAS_COOKIE_SECURE=false AAS_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173 go run ./cmd/aasd
 ```
 
-Tests use temporary company files. They cover report balancing, maker/checker separation, duplicate approval refusal, source-document conversion, posting, backups, and preservation of legacy SQLite balances and lock status.
+## Accounts and agent keys
 
-## Development limits
+`aasd auth` is the local, trusted-operator account command. Pass the same store flags as the server (`-data-dir`, `-db`, `-database-url`, `-evidence-dir`). There is no registration endpoint, default password or automatically issued key.
 
-- REST and MCP now require database-backed credentials. Human login, local provisioning, and the remaining MFA/governance work are documented in [authentication setup](../docs/auth-implementation.md). Existing fixed demonstration tokens are invalid. Provision a human account before opening the default frontend. Period signing/closing remains blocked pending MFA.
-- Document conversion creates manual draft vouchers. Control-account lines can be refused by the submission guard; a complete invoice-to-payables subledger workflow is not implemented by that conversion endpoint.
-- SQLite startup handles the legacy table and column names. Upgrading an existing PostgreSQL schema requires a separate migration; `create_all` does not upgrade existing tables.
-- Automated checks do not establish statutory compliance or production readiness. Native desktop packaging, production deployment, concurrent posting, and a full browser acceptance pass are outside the checks performed for this commit preparation.
+```sh
+# People: the first password, and recovery
+go run ./cmd/aasd auth create-user cpa-griffin -position CPA_ADVISOR
+go run ./cmd/aasd auth create-user your-admin-login -position ADMIN -name "System administrator"
+go run ./cmd/aasd auth reset-password cpa-griffin -reason "Operator-verified recovery"
+
+# Agents: create, issue a key, rotate, revoke
+go run ./cmd/aasd auth create-agent second-ar-agent -position AR_CLERK -name "Second AR agent"
+go run ./cmd/aasd auth issue-key ar-clerk-01 -days 90
+go run ./cmd/aasd auth revoke-key CREDENTIAL_ID -reason "Replaced during rotation"
+
+# Access removal
+go run ./cmd/aasd auth suspend PRINCIPAL_KEY -reason "Access removed"
+go run ./cmd/aasd auth terminate-sessions HUMAN_PRINCIPAL_KEY -reason "Lost device"
+```
+
+A fresh install seeds its human principals (`cpa-griffin`, `founder-director-01`) without a password, so nobody can sign in until `create-user` gives each person their first one. Passwords are read from the terminal with echo off (12–256 characters, asked twice), never from the command line; with piped input the first two lines are the password and its confirmation. `create-user` refuses an identity that already has a password or a different position or kind; `reset-password` signs that person out everywhere.
+
+`issue-key` prints `{"credentialId": ..., "token": "aas1...."}` once. Store the token in the agent's secret store and connect with `Authorization: Bearer <token>` to the matching `/mcp/<position>/` surface. Issue the replacement before revoking the old key for uninterrupted rotation; `revoke-key` takes the credential ID, not the token. `suspend` disables both sessions and keys of a person or an agent. Every command records an auth event.
+
+## Migrations
+
+The goose set is one shared history per dialect; `migrations/README.md` is
+the authority (history table, reconciliation decisions, adoption of an
+existing Python ledger).
+
+| Version | Adds | Surface |
+| --- | --- | --- |
+| 0001..0006 | The rename/additive walk to the frozen Python schema | Fixture-equality: the end state must equal `fixtures/chainparity/python_ledger.db` |
+| 0007 | `command_receipts` (BL-28 idempotency receipts) | NEW behaviour, outside the fixture comparison |
+| 0008 | The six auth tables of `core/auth.py` (P4's credential wall) | NEW behaviour, outside the fixture comparison |
+| 0009 | `outbox_events`, `outbox_deliveries` (BL-26 durable outbox; BL-24 failed deliveries) | NEW behaviour, outside the fixture comparison |
+
+0009's tables are written only by the store adapters: an event is enlisted
+inside the command transaction that causes it (`SaveJournalCommand.Events`,
+`PostVoucherCommand.Events` / `PostedEventBy`), so a rolled-back command
+never leaves an event behind. A database that was never migrated to 0009
+fails closed on the first enlisting command with `store.ErrOutboxTablesMissing`.
+Two columns differ from the P5 design sketch on purpose — the payload column
+is verbatim `json` (not `jsonb`) on PostgreSQL, and events carry a `seq`
+insertion counter; both are recorded in `migrations/README.md`, note 6.
+
+## Golden fixtures
+
+The fixtures were generated from the Python reference, which was deleted at
+the P6 cutover (see [tools/README.md](tools/README.md)); they are now this
+backend's frozen golden baseline. Go tests replay them and must match the
+recorded outputs exactly (`internal/fixture`). Comparison runs over
+one canonical JSON form on both sides (sorted keys, number tokens preserved,
+no HTML escaping), so any value difference fails — `1.500` and `1.5` are
+different strings and neither is ever parsed as a float. Known defects from
+SRC-0026 are never fixtures: they are expected divergences registered in
+`fixtures/divergences.yaml` — one entry per finding, scoped to that finding's
+reproduction scenario, each naming a Go regression test, all mechanically
+validated. Accounting invariants and control-matrix counterexamples are never
+exempt.
+
+## Dual-database matrix
+
+The same suite runs against SQLite and PostgreSQL (ADR-0001 §6). SQLite runs
+everywhere; PostgreSQL needs `AAS_TEST_PG_DSN` pointing at a disposable
+database. Money is TEXT/VARCHAR on BOTH databases — the effective schema
+(the reference's `core/db.py`) stores exact decimal strings, so they cross the
+store byte-identical and parse only at the domain boundary; floats never
+appear in a money path.

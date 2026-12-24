@@ -119,7 +119,7 @@ Treat automated review comments with skepticism. Fix the real ones and dismiss t
 
 Report a change as done only with evidence from this session:
 
-- Backend: `cd backend && uv run --extra dev pytest -q`, and `uv run --extra dev ruff check` on the files you touched. The codebase had 688 existing ruff errors on 2026-10-21; add no new ones, and clean up a file only as its own change.
+- Backend: `cd backend && gofmt -l . && go vet ./... && go test ./...`; set `AAS_TEST_PG_DSN` to run the PostgreSQL half as well. Python was removed at the REQ-0035 P6 cutover (2026-12-25).
 - Frontend: `cd frontend && npm run build:web` and `npm run test:monolith`.
 - Behaviour: the reproduction or real-interface check from the playbook.
 
