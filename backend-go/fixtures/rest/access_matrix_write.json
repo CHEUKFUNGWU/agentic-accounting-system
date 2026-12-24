@@ -1,0 +1,1329 @@
+{
+ "module": "rest",
+ "case": "access_matrix_write",
+ "description": "enforce_api_access on writes: MFA, review, command and prepare gates; chart upsert by the finance manager.",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "fm-human",
+   "position_id": "FINANCE_MANAGER",
+   "display_name": "Finance operator",
+   "is_human": true
+  },
+  {
+   "principal_key": "ap-clerk-01",
+   "position_id": "AP_CLERK",
+   "display_name": "AP Clerk Bot (應付會計)",
+   "is_human": false
+  },
+  {
+   "principal_key": "founder-director-01",
+   "position_id": "FOUNDER_DIRECTOR",
+   "display_name": "Founder / Director (human)",
+   "is_human": true
+  },
+  {
+   "principal_key": "cpa-griffin",
+   "position_id": "CPA_ADVISOR",
+   "display_name": "Griffin (CPA / External Reviewer)",
+   "is_human": true
+  },
+  {
+   "principal_key": "cashier-01",
+   "position_id": "CASHIER",
+   "display_name": "Cashier Bot (出納)",
+   "is_human": false
+  },
+  {
+   "principal_key": "ar-clerk-01",
+   "position_id": "AR_CLERK",
+   "display_name": "AR Clerk Bot (應收會計)",
+   "is_human": false
+  },
+  {
+   "principal_key": "auditor-readonly-01",
+   "position_id": "AUDITOR_READONLY",
+   "display_name": "Auditor Bot (唯讀)",
+   "is_human": false
+  },
+  {
+   "principal_key": "admin-01",
+   "position_id": "ADMIN",
+   "display_name": "System administrator",
+   "is_human": true
+  },
+  {
+   "principal_key": "gl-human",
+   "position_id": "GL_ACCOUNTANT",
+   "display_name": "Chief accountant operator",
+   "is_human": true
+  },
+  {
+   "principal_key": "gl-chief-01",
+   "position_id": "GL_ACCOUNTANT",
+   "display_name": "Chief Accountant Bot (會計主任)",
+   "is_human": false
+  },
+  {
+   "principal_key": "finance-manager-01",
+   "position_id": "FINANCE_MANAGER",
+   "display_name": "Finance Manager Bot (財務經理)",
+   "is_human": false
+  }
+ ],
+ "rules": {
+  "voucher_number": true,
+  "reporting_pack": false,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "fm lock",
+   "actor": "fm-human",
+   "method": "POST",
+   "path": "/api/v1/reporting/AU-OPC-01/2026-10/lock",
+   "json": {}
+  },
+  {
+   "name": "ap close",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/entities/AU-OPC-01/periods/2026-10/close",
+   "json": {}
+  },
+  {
+   "name": "fm close",
+   "actor": "fm-human",
+   "method": "POST",
+   "path": "/api/v1/entities/AU-OPC-01/periods/2026-10/close",
+   "json": {}
+  },
+  {
+   "name": "founder review",
+   "actor": "founder-director-01",
+   "method": "POST",
+   "path": "/api/v1/journals/00000000-0000-0000-0000-000000000000/review",
+   "json": {
+    "action": "APPROVE"
+   }
+  },
+  {
+   "name": "ap approve",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/00000000-0000-0000-0000-000000000000/approve",
+   "json": {}
+  },
+  {
+   "name": "ap review",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/journals/00000000-0000-0000-0000-000000000000/review",
+   "json": {
+    "action": "APPROVE"
+   }
+  },
+  {
+   "name": "cpa reject without reason",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/vouchers/00000000-0000-0000-0000-000000000000/reject",
+   "json": {}
+  },
+  {
+   "name": "ap chart upsert",
+   "actor": "ap-clerk-01",
+   "method": "PUT",
+   "path": "/api/v1/entities/AU-OPC-01/chart-of-accounts/6997",
+   "json": {}
+  },
+  {
+   "name": "cashier voucher create",
+   "actor": "cashier-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": []
+   }
+  },
+  {
+   "name": "ar webhook",
+   "actor": "ar-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/webhooks/personal-expense-split",
+   "json": {
+    "entity_code": "AU-OPC-01",
+    "expense_description": "Founder travel mixed with business",
+    "gross_amount_paid": "1100.0000",
+    "tax_rate": "0.10",
+    "business_use_pct": "0.70",
+    "evidence_uri": "s3://evidence/travel-101.pdf"
+   }
+  },
+  {
+   "name": "cpa voucher create",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": []
+   }
+  },
+  {
+   "name": "cpa chart upsert",
+   "actor": "cpa-griffin",
+   "method": "PUT",
+   "path": "/api/v1/entities/AU-OPC-01/chart-of-accounts/6996",
+   "json": {}
+  },
+  {
+   "name": "founder voucher create",
+   "actor": "founder-director-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": []
+   }
+  },
+  {
+   "name": "founder aje",
+   "actor": "founder-director-01",
+   "method": "POST",
+   "path": "/api/v1/reporting/aje",
+   "json": {
+    "entity_code": "AU-OPC-01",
+    "debit_account_code": "6100",
+    "credit_account_code": "2110",
+    "amount": "1500.0000",
+    "memo": "Accrued external CPA review fee",
+    "statement_ref": "AP"
+   }
+  },
+  {
+   "name": "auditor voucher create",
+   "actor": "auditor-readonly-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": []
+   }
+  },
+  {
+   "name": "admin backup",
+   "actor": "admin-01",
+   "method": "POST",
+   "path": "/api/v1/desktop/backup"
+  },
+  {
+   "name": "cpa backup",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/desktop/backup"
+  },
+  {
+   "name": "gl human voucher create",
+   "actor": "gl-human",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "200.0000",
+      "credit": "0.0000",
+      "memo": "SaaS subscription consumed"
+     },
+     {
+      "account_code": "1420",
+      "debit": "0.0000",
+      "credit": "200.0000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "gl human chart upsert",
+   "actor": "gl-human",
+   "method": "PUT",
+   "path": "/api/v1/entities/AU-OPC-01/chart-of-accounts/6995",
+   "json": {}
+  },
+  {
+   "name": "gl bot chart upsert",
+   "actor": "gl-chief-01",
+   "method": "PUT",
+   "path": "/api/v1/entities/AU-OPC-01/chart-of-accounts/6994",
+   "json": {}
+  },
+  {
+   "name": "gl bot voucher create",
+   "actor": "gl-chief-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": []
+   }
+  },
+  {
+   "name": "fm bot voucher create",
+   "actor": "finance-manager-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": []
+   }
+  },
+  {
+   "name": "fm human voucher create",
+   "actor": "fm-human",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": []
+   }
+  },
+  {
+   "name": "fm human chart upsert",
+   "actor": "fm-human",
+   "method": "PUT",
+   "path": "/api/v1/entities/AU-OPC-01/chart-of-accounts/6999",
+   "json": {
+    "account_name": "Provision expense",
+    "account_type": "EXPENSE"
+   }
+  },
+  {
+   "name": "fm bot chart upsert",
+   "actor": "finance-manager-01",
+   "method": "PUT",
+   "path": "/api/v1/entities/AU-OPC-01/chart-of-accounts/6998",
+   "json": {
+    "account_name": "Bot-created account"
+   }
+  },
+  {
+   "name": "chart after upsert",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/entities/AU-OPC-01/chart-of-accounts?include_inactive=true"
+  },
+  {
+   "name": "chart invalid type",
+   "actor": "fm-human",
+   "method": "PUT",
+   "path": "/api/v1/entities/AU-OPC-01/chart-of-accounts/6997",
+   "json": {
+    "account_type": "WEIRD"
+   }
+  },
+  {
+   "name": "trial-balance after upsert",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/ledger/trial-balance?entity_code=AU-OPC-01"
+  },
+  {
+   "name": "accounts route unchanged",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/entities/AU-OPC-01/accounts"
+  }
+ ],
+ "expected": [
+  {
+   "name": "fm lock",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "MFA_REQUIRED: Signing and closing require the upcoming MFA enrollment flow."
+   }
+  },
+  {
+   "name": "ap close",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "MFA_REQUIRED: Signing and closing require the upcoming MFA enrollment flow."
+   }
+  },
+  {
+   "name": "fm close",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "MFA_REQUIRED: Signing and closing require the upcoming MFA enrollment flow."
+   }
+  },
+  {
+   "name": "founder review",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "REVIEW_PERMISSION_REQUIRED"
+   }
+  },
+  {
+   "name": "ap approve",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "REVIEW_PERMISSION_REQUIRED"
+   }
+  },
+  {
+   "name": "ap review",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "REVIEW_PERMISSION_REQUIRED"
+   }
+  },
+  {
+   "name": "cpa reject without reason",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "REJECT_REASON_REQUIRED: 駁回必須填寫理由。"
+   }
+  },
+  {
+   "name": "ap chart upsert",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "COMMAND_NOT_AUTHORIZED"
+   }
+  },
+  {
+   "name": "cashier voucher create",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "ACCOUNT_SCOPE_REQUIRED"
+   }
+  },
+  {
+   "name": "ar webhook",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "ACCOUNT_SCOPE_REQUIRED"
+   }
+  },
+  {
+   "name": "cpa voucher create",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "PREPARE_PERMISSION_REQUIRED"
+   }
+  },
+  {
+   "name": "cpa chart upsert",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "PREPARE_PERMISSION_REQUIRED"
+   }
+  },
+  {
+   "name": "founder voucher create",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "PREPARE_PERMISSION_REQUIRED"
+   }
+  },
+  {
+   "name": "founder aje",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "PREPARE_PERMISSION_REQUIRED"
+   }
+  },
+  {
+   "name": "auditor voucher create",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "PREPARE_PERMISSION_REQUIRED"
+   }
+  },
+  {
+   "name": "admin backup",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "backup_file": "<path>",
+    "backup_size_bytes": "<size>",
+    "status": "BACKUP_CREATED",
+    "timestamp": "<timestamp>"
+   }
+  },
+  {
+   "name": "cpa backup",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "ADMIN_REQUIRED"
+   }
+  },
+  {
+   "name": "gl human voucher create",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "ACCOUNT_SCOPE_REQUIRED"
+   }
+  },
+  {
+   "name": "gl human chart upsert",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "ACCOUNT_SCOPE_REQUIRED"
+   }
+  },
+  {
+   "name": "gl bot chart upsert",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "ACCOUNT_SCOPE_REQUIRED"
+   }
+  },
+  {
+   "name": "gl bot voucher create",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "ACCOUNT_SCOPE_REQUIRED"
+   }
+  },
+  {
+   "name": "fm bot voucher create",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "SOD_ROLE_VIOLATION: 'Finance Manager Bot (財務經理)' (CHECKER_CONTROLLER) 不能製單。"
+   }
+  },
+  {
+   "name": "fm human voucher create",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "SOD_ROLE_VIOLATION: 'Finance operator' (CHECKER_CONTROLLER) 不能製單。"
+   }
+  },
+  {
+   "name": "fm human chart upsert",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "account": {
+     "account_code": "6999",
+     "account_id": "AU-OPC-01:6999",
+     "account_name": "Provision expense",
+     "account_type": "EXPENSE",
+     "allow_manual_je": true,
+     "cash_flow_activity": "OPERATING_WC",
+     "fs_category": "OPEX",
+     "is_active": true,
+     "is_control_account": false,
+     "normal_balance": "DEBIT",
+     "parent_account_id": null,
+     "statement_ref": "TB",
+     "tax_code_default": null
+    }
+   }
+  },
+  {
+   "name": "fm bot chart upsert",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "account": {
+     "account_code": "6998",
+     "account_id": "AU-OPC-01:6998",
+     "account_name": "Bot-created account",
+     "account_type": "EXPENSE",
+     "allow_manual_je": true,
+     "cash_flow_activity": "OPERATING_WC",
+     "fs_category": "OPEX",
+     "is_active": true,
+     "is_control_account": false,
+     "normal_balance": "DEBIT",
+     "parent_account_id": null,
+     "statement_ref": "TB",
+     "tax_code_default": null
+    }
+   }
+  },
+  {
+   "name": "chart after upsert",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "accounts": [
+     {
+      "account_code": "1110",
+      "account_id": "AU-OPC-01:1110",
+      "account_name": "Cash at Bank - Operating Account (銀行存款)",
+      "account_type": "ASSET",
+      "allow_manual_je": true,
+      "cash_flow_activity": "CASH_EQUIV",
+      "fs_category": "CASH",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "DEBIT",
+      "parent_account_id": null,
+      "statement_ref": "CASH",
+      "tax_code_default": null
+     },
+     {
+      "account_code": "1210",
+      "account_id": "AU-OPC-01:1210",
+      "account_name": "Accounts Receivable Control (應收賬款)",
+      "account_type": "ASSET",
+      "allow_manual_je": true,
+      "cash_flow_activity": "OPERATING_WC",
+      "fs_category": "AR",
+      "is_active": true,
+      "is_control_account": true,
+      "normal_balance": "DEBIT",
+      "parent_account_id": null,
+      "statement_ref": "AR",
+      "tax_code_default": null
+     },
+     {
+      "account_code": "1420",
+      "account_id": "AU-OPC-01:1420",
+      "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+      "account_type": "ASSET",
+      "allow_manual_je": true,
+      "cash_flow_activity": "OPERATING_WC",
+      "fs_category": "PREPAY_TAX",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "DEBIT",
+      "parent_account_id": null,
+      "statement_ref": "PREPAY",
+      "tax_code_default": null
+     },
+     {
+      "account_code": "1610",
+      "account_id": "AU-OPC-01:1610",
+      "account_name": "Computer & AI Server Equipment - Cost (固定資產原值)",
+      "account_type": "ASSET",
+      "allow_manual_je": true,
+      "cash_flow_activity": "INVESTING",
+      "fs_category": "FIXED_ASSET",
+      "is_active": true,
+      "is_control_account": true,
+      "normal_balance": "DEBIT",
+      "parent_account_id": null,
+      "statement_ref": "FA",
+      "tax_code_default": null
+     },
+     {
+      "account_code": "1650",
+      "account_id": "AU-OPC-01:1650",
+      "account_name": "Accumulated Depreciation (累計折舊)",
+      "account_type": "ASSET",
+      "allow_manual_je": true,
+      "cash_flow_activity": "NON_CASH",
+      "fs_category": "CONTRA_ASSET",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "parent_account_id": null,
+      "statement_ref": "FA",
+      "tax_code_default": null
+     },
+     {
+      "account_code": "2110",
+      "account_id": "AU-OPC-01:2110",
+      "account_name": "Accounts Payable & Accrued Expenses (應付賬款及應計費用)",
+      "account_type": "LIABILITY",
+      "allow_manual_je": true,
+      "cash_flow_activity": "OPERATING_WC",
+      "fs_category": "AP_ACCRUAL",
+      "is_active": true,
+      "is_control_account": true,
+      "normal_balance": "CREDIT",
+      "parent_account_id": null,
+      "statement_ref": "AP",
+      "tax_code_default": null
+     },
+     {
+      "account_code": "2190",
+      "account_id": "AU-OPC-01:2190",
+      "account_name": "Director's Loan / Owner's Current Account (股東/董事往來 / 業主往來)",
+      "account_type": "LIABILITY",
+      "allow_manual_je": true,
+      "cash_flow_activity": "FINANCING",
+      "fs_category": "DIRECTOR_LOAN",
+      "is_active": true,
+      "is_control_account": true,
+      "normal_balance": "CREDIT",
+      "parent_account_id": null,
+      "statement_ref": "DIRECTOR",
+      "tax_code_default": null
+     },
+     {
+      "account_code": "2210",
+      "account_id": "AU-OPC-01:2210",
+      "account_name": "Statutory Taxes Payable - GST/VAT/CIT (應交稅費)",
+      "account_type": "LIABILITY",
+      "allow_manual_je": true,
+      "cash_flow_activity": "OPERATING_WC",
+      "fs_category": "TAX_PAYABLE",
+      "is_active": true,
+      "is_control_account": true,
+      "normal_balance": "CREDIT",
+      "parent_account_id": null,
+      "statement_ref": "TAX",
+      "tax_code_default": null
+     },
+     {
+      "account_code": "3100",
+      "account_id": "AU-OPC-01:3100",
+      "account_name": "Share Capital / Owner's Capital & Opening Surplus (實收資本及期初留存)",
+      "account_type": "EQUITY",
+      "allow_manual_je": true,
+      "cash_flow_activity": "FINANCING",
+      "fs_category": "EQUITY",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "parent_account_id": null,
+      "statement_ref": "EQ",
+      "tax_code_default": null
+     },
+     {
+      "account_code": "4100",
+      "account_id": "AU-OPC-01:4100",
+      "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
+      "account_type": "REVENUE",
+      "allow_manual_je": true,
+      "cash_flow_activity": "OPERATING_WC",
+      "fs_category": "REVENUE",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "parent_account_id": null,
+      "statement_ref": "PL-10",
+      "tax_code_default": null
+     },
+     {
+      "account_code": "5100",
+      "account_id": "AU-OPC-01:5100",
+      "account_name": "Direct Cloud GPU & LLM API Token Cost (主營業務成本)",
+      "account_type": "EXPENSE",
+      "allow_manual_je": true,
+      "cash_flow_activity": "OPERATING_WC",
+      "fs_category": "COGS",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "DEBIT",
+      "parent_account_id": null,
+      "statement_ref": "PL-20",
+      "tax_code_default": null
+     },
+     {
+      "account_code": "6100",
+      "account_id": "AU-OPC-01:6100",
+      "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+      "account_type": "EXPENSE",
+      "allow_manual_je": true,
+      "cash_flow_activity": "OPERATING_WC",
+      "fs_category": "OPEX",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "DEBIT",
+      "parent_account_id": null,
+      "statement_ref": "PL-40",
+      "tax_code_default": null
+     },
+     {
+      "account_code": "6410",
+      "account_id": "AU-OPC-01:6410",
+      "account_name": "Depreciation Expense (折舊費用)",
+      "account_type": "EXPENSE",
+      "allow_manual_je": true,
+      "cash_flow_activity": "NON_CASH",
+      "fs_category": "DEPRECIATION",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "DEBIT",
+      "parent_account_id": null,
+      "statement_ref": "FA",
+      "tax_code_default": null
+     },
+     {
+      "account_code": "6998",
+      "account_id": "AU-OPC-01:6998",
+      "account_name": "Bot-created account",
+      "account_type": "EXPENSE",
+      "allow_manual_je": true,
+      "cash_flow_activity": "OPERATING_WC",
+      "fs_category": "OPEX",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "DEBIT",
+      "parent_account_id": null,
+      "statement_ref": "TB",
+      "tax_code_default": null
+     },
+     {
+      "account_code": "6999",
+      "account_id": "AU-OPC-01:6999",
+      "account_name": "Provision expense",
+      "account_type": "EXPENSE",
+      "allow_manual_je": true,
+      "cash_flow_activity": "OPERATING_WC",
+      "fs_category": "OPEX",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "DEBIT",
+      "parent_account_id": null,
+      "statement_ref": "TB",
+      "tax_code_default": null
+     },
+     {
+      "account_code": "7500",
+      "account_id": "AU-OPC-01:7500",
+      "account_name": "Income Tax Expense (所得稅費用)",
+      "account_type": "EXPENSE",
+      "allow_manual_je": true,
+      "cash_flow_activity": "OPERATING_WC",
+      "fs_category": "TAX_EXPENSE",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "DEBIT",
+      "parent_account_id": null,
+      "statement_ref": "TAX",
+      "tax_code_default": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "chart invalid type",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "INVALID_ACCOUNT_TYPE: 'WEIRD'"
+   }
+  },
+  {
+   "name": "trial-balance after upsert",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "entity_code": "AU-OPC-01",
+    "period": "2026-10",
+    "proof": {
+     "ledger_balanced": true,
+     "ledger_credit": "590700.0000",
+     "ledger_debit": "590700.0000",
+     "ledger_difference": "0.0000",
+     "period_balanced": true,
+     "period_credit": "447700.0000",
+     "period_debit": "447700.0000",
+     "period_difference": "0.0000"
+    },
+    "rows": [
+     {
+      "account_code": "1110",
+      "account_name": "Cash at Bank - Operating Account (銀行存款)",
+      "account_type": "ASSET",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "162500.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "162500.0000",
+      "fs_category": "CASH",
+      "normal_balance": "DEBIT",
+      "opening": "85000.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "64500.0000",
+      "period_debit": "142000.0000",
+      "statement_ref": "CASH"
+     },
+     {
+      "account_code": "1210",
+      "account_name": "Accounts Receivable Control (應收賬款)",
+      "account_type": "ASSET",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "41000.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "41000.0000",
+      "fs_category": "AR",
+      "normal_balance": "DEBIT",
+      "opening": "18000.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "142000.0000",
+      "period_debit": "165000.0000",
+      "statement_ref": "AR"
+     },
+     {
+      "account_code": "1420",
+      "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+      "account_type": "ASSET",
+      "adjustment_credit": "1500.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "9000.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "9000.0000",
+      "fs_category": "PREPAY_TAX",
+      "normal_balance": "DEBIT",
+      "opening": "4000.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
+      "period_debit": "6500.0000",
+      "statement_ref": "PREPAY"
+     },
+     {
+      "account_code": "1610",
+      "account_name": "Computer & AI Server Equipment - Cost (固定資產原值)",
+      "account_type": "ASSET",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "48000.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "48000.0000",
+      "fs_category": "FIXED_ASSET",
+      "normal_balance": "DEBIT",
+      "opening": "36000.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
+      "period_debit": "12000.0000",
+      "statement_ref": "FA"
+     },
+     {
+      "account_code": "1650",
+      "account_name": "Accumulated Depreciation (累計折舊)",
+      "account_type": "ASSET",
+      "adjustment_credit": "2000.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "-8000.0000",
+      "closing_side": "CREDIT",
+      "display_balance": "8000.0000",
+      "fs_category": "CONTRA_ASSET",
+      "normal_balance": "CREDIT",
+      "opening": "-6000.0000",
+      "opening_side": "CREDIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "FA"
+     },
+     {
+      "account_code": "2110",
+      "account_name": "Accounts Payable & Accrued Expenses (應付賬款及應計費用)",
+      "account_type": "LIABILITY",
+      "adjustment_credit": "3500.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "-21000.0000",
+      "closing_side": "CREDIT",
+      "display_balance": "21000.0000",
+      "fs_category": "AP_ACCRUAL",
+      "normal_balance": "CREDIT",
+      "opening": "-12000.0000",
+      "opening_side": "CREDIT",
+      "period_credit": "58000.0000",
+      "period_debit": "52500.0000",
+      "statement_ref": "AP"
+     },
+     {
+      "account_code": "2190",
+      "account_name": "Director's Loan / Owner's Current Account (股東/董事往來 / 業主往來)",
+      "account_type": "LIABILITY",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "-15000.0000",
+      "closing_side": "CREDIT",
+      "display_balance": "15000.0000",
+      "fs_category": "DIRECTOR_LOAN",
+      "normal_balance": "CREDIT",
+      "opening": "-15000.0000",
+      "opening_side": "CREDIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "DIRECTOR"
+     },
+     {
+      "account_code": "2210",
+      "account_name": "Statutory Taxes Payable - GST/VAT/CIT (應交稅費)",
+      "account_type": "LIABILITY",
+      "adjustment_credit": "11200.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "-36200.0000",
+      "closing_side": "CREDIT",
+      "display_balance": "36200.0000",
+      "fs_category": "TAX_PAYABLE",
+      "normal_balance": "CREDIT",
+      "opening": "-10000.0000",
+      "opening_side": "CREDIT",
+      "period_credit": "15000.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "TAX"
+     },
+     {
+      "account_code": "3100",
+      "account_name": "Share Capital / Owner's Capital & Opening Surplus (實收資本及期初留存)",
+      "account_type": "EQUITY",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "-100000.0000",
+      "closing_side": "CREDIT",
+      "display_balance": "100000.0000",
+      "fs_category": "EQUITY",
+      "normal_balance": "CREDIT",
+      "opening": "-100000.0000",
+      "opening_side": "CREDIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "EQ"
+     },
+     {
+      "account_code": "4100",
+      "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
+      "account_type": "REVENUE",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "-150000.0000",
+      "closing_side": "CREDIT",
+      "display_balance": "150000.0000",
+      "fs_category": "REVENUE",
+      "normal_balance": "CREDIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "150000.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "PL-10"
+     },
+     {
+      "account_code": "5100",
+      "account_name": "Direct Cloud GPU & LLM API Token Cost (主營業務成本)",
+      "account_type": "EXPENSE",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "24000.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "24000.0000",
+      "fs_category": "COGS",
+      "normal_balance": "DEBIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
+      "period_debit": "24000.0000",
+      "statement_ref": "PL-20"
+     },
+     {
+      "account_code": "6100",
+      "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+      "account_type": "EXPENSE",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "5000.0000",
+      "closing": "32500.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "32500.0000",
+      "fs_category": "OPEX",
+      "normal_balance": "DEBIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
+      "period_debit": "27500.0000",
+      "statement_ref": "PL-40"
+     },
+     {
+      "account_code": "6410",
+      "account_name": "Depreciation Expense (折舊費用)",
+      "account_type": "EXPENSE",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "2000.0000",
+      "closing": "2000.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "2000.0000",
+      "fs_category": "DEPRECIATION",
+      "normal_balance": "DEBIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "FA"
+     },
+     {
+      "account_code": "6998",
+      "account_name": "Bot-created account",
+      "account_type": "EXPENSE",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "0.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "0.0000",
+      "fs_category": "OPEX",
+      "normal_balance": "DEBIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "TB"
+     },
+     {
+      "account_code": "6999",
+      "account_name": "Provision expense",
+      "account_type": "EXPENSE",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "0.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "0.0000",
+      "fs_category": "OPEX",
+      "normal_balance": "DEBIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "TB"
+     },
+     {
+      "account_code": "7500",
+      "account_name": "Income Tax Expense (所得稅費用)",
+      "account_type": "EXPENSE",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "11200.0000",
+      "closing": "11200.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "11200.0000",
+      "fs_category": "TAX_EXPENSE",
+      "normal_balance": "DEBIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "TAX"
+     }
+    ]
+   }
+  },
+  {
+   "name": "accounts route unchanged",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "accounts": [
+     {
+      "account_code": "1110",
+      "account_name": "Cash at Bank - Operating Account (銀行存款)",
+      "account_type": "ASSET",
+      "fs_category": "CASH",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "DEBIT",
+      "statement_ref": "CASH"
+     },
+     {
+      "account_code": "1210",
+      "account_name": "Accounts Receivable Control (應收賬款)",
+      "account_type": "ASSET",
+      "fs_category": "AR",
+      "is_active": true,
+      "is_control_account": true,
+      "normal_balance": "DEBIT",
+      "statement_ref": "AR"
+     },
+     {
+      "account_code": "1420",
+      "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+      "account_type": "ASSET",
+      "fs_category": "PREPAY_TAX",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "DEBIT",
+      "statement_ref": "PREPAY"
+     },
+     {
+      "account_code": "1610",
+      "account_name": "Computer & AI Server Equipment - Cost (固定資產原值)",
+      "account_type": "ASSET",
+      "fs_category": "FIXED_ASSET",
+      "is_active": true,
+      "is_control_account": true,
+      "normal_balance": "DEBIT",
+      "statement_ref": "FA"
+     },
+     {
+      "account_code": "1650",
+      "account_name": "Accumulated Depreciation (累計折舊)",
+      "account_type": "ASSET",
+      "fs_category": "CONTRA_ASSET",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "statement_ref": "FA"
+     },
+     {
+      "account_code": "2110",
+      "account_name": "Accounts Payable & Accrued Expenses (應付賬款及應計費用)",
+      "account_type": "LIABILITY",
+      "fs_category": "AP_ACCRUAL",
+      "is_active": true,
+      "is_control_account": true,
+      "normal_balance": "CREDIT",
+      "statement_ref": "AP"
+     },
+     {
+      "account_code": "2190",
+      "account_name": "Director's Loan / Owner's Current Account (股東/董事往來 / 業主往來)",
+      "account_type": "LIABILITY",
+      "fs_category": "DIRECTOR_LOAN",
+      "is_active": true,
+      "is_control_account": true,
+      "normal_balance": "CREDIT",
+      "statement_ref": "DIRECTOR"
+     },
+     {
+      "account_code": "2210",
+      "account_name": "Statutory Taxes Payable - GST/VAT/CIT (應交稅費)",
+      "account_type": "LIABILITY",
+      "fs_category": "TAX_PAYABLE",
+      "is_active": true,
+      "is_control_account": true,
+      "normal_balance": "CREDIT",
+      "statement_ref": "TAX"
+     },
+     {
+      "account_code": "3100",
+      "account_name": "Share Capital / Owner's Capital & Opening Surplus (實收資本及期初留存)",
+      "account_type": "EQUITY",
+      "fs_category": "EQUITY",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "statement_ref": "EQ"
+     },
+     {
+      "account_code": "4100",
+      "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
+      "account_type": "REVENUE",
+      "fs_category": "REVENUE",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "statement_ref": "PL-10"
+     },
+     {
+      "account_code": "5100",
+      "account_name": "Direct Cloud GPU & LLM API Token Cost (主營業務成本)",
+      "account_type": "EXPENSE",
+      "fs_category": "COGS",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "DEBIT",
+      "statement_ref": "PL-20"
+     },
+     {
+      "account_code": "6100",
+      "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+      "account_type": "EXPENSE",
+      "fs_category": "OPEX",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "DEBIT",
+      "statement_ref": "PL-40"
+     },
+     {
+      "account_code": "6410",
+      "account_name": "Depreciation Expense (折舊費用)",
+      "account_type": "EXPENSE",
+      "fs_category": "DEPRECIATION",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "DEBIT",
+      "statement_ref": "FA"
+     },
+     {
+      "account_code": "7500",
+      "account_name": "Income Tax Expense (所得稅費用)",
+      "account_type": "EXPENSE",
+      "fs_category": "TAX_EXPENSE",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "DEBIT",
+      "statement_ref": "TAX"
+     }
+    ]
+   }
+  }
+ ]
+}

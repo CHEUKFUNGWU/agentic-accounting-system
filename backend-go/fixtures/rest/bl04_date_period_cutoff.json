@@ -1,0 +1,308 @@
+{
+ "module": "rest",
+ "case": "bl04_date_period_cutoff",
+ "description": "The accounting date must fall inside the labelled period; explicit labels are never rewritten.",
+ "finding": "BL-04",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "ap-clerk-01",
+   "position_id": "AP_CLERK",
+   "display_name": "AP Clerk Bot (應付會計)",
+   "is_human": false
+  }
+ ],
+ "rules": {
+  "voucher_number": true,
+  "reporting_pack": false,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "c create mismatched date",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "200.0000",
+      "credit": "0.0000",
+      "memo": "SaaS subscription consumed"
+     },
+     {
+      "account_code": "1420",
+      "debit": "0.0000",
+      "credit": "200.0000"
+     }
+    ],
+    "accounting_date": "2026-09-15",
+    "period": "2026-11"
+   }
+  },
+  {
+   "name": "c create non-canonical date",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "200.0000",
+      "credit": "0.0000",
+      "memo": "SaaS subscription consumed"
+     },
+     {
+      "account_code": "1420",
+      "debit": "0.0000",
+      "credit": "200.0000"
+     }
+    ],
+    "accounting_date": "2026-9-15"
+   }
+  },
+  {
+   "name": "c create annual period",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "200.0000",
+      "credit": "0.0000",
+      "memo": "SaaS subscription consumed"
+     },
+     {
+      "account_code": "1420",
+      "debit": "0.0000",
+      "credit": "200.0000"
+     }
+    ],
+    "period": "2026",
+    "accounting_date": "2026-10-18"
+   }
+  },
+  {
+   "name": "c create quarter label",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "200.0000",
+      "credit": "0.0000",
+      "memo": "SaaS subscription consumed"
+     },
+     {
+      "account_code": "1420",
+      "debit": "0.0000",
+      "credit": "200.0000"
+     }
+    ],
+    "period": "2026-Q4",
+    "accounting_date": "2026-10-18",
+    "memo": "Quarter-labelled"
+   },
+   "capture": {
+    "q": "voucher.journal_id"
+   }
+  },
+  {
+   "name": "c update into november quarter",
+   "actor": "ap-clerk-01",
+   "method": "PUT",
+   "path": "/api/v1/vouchers/{q}",
+   "json": {
+    "accounting_date": "2026-11-05"
+   }
+  },
+  {
+   "name": "c update outside quarter",
+   "actor": "ap-clerk-01",
+   "method": "PUT",
+   "path": "/api/v1/vouchers/{q}",
+   "json": {
+    "accounting_date": "2026-09-30"
+   }
+  }
+ ],
+ "expected": [
+  {
+   "name": "c create mismatched date",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "PERIOD_DATE_MISMATCH: 2026-09-15 is outside 2026-11 [2026-11-01, 2026-11-30]."
+   }
+  },
+  {
+   "name": "c create non-canonical date",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "INVALID_ACCOUNTING_DATE: '2026-9-15' must be YYYY-MM-DD."
+   }
+  },
+  {
+   "name": "c create annual period",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "INVALID_PERIOD: '2026' 不是可辨識的會計期間（支援 YYYY-MM 與 YYYY-Qn）。"
+   }
+  },
+  {
+   "name": "c create quarter label",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-18",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 0,
+     "block_index": null,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Quarter-labelled",
+     "period": "2026-Q4",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 0,
+     "source_module": "GL_MANUAL",
+     "status": "DRAFT",
+     "submitted_at": null,
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "c update into november quarter",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-11-05",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 0,
+     "block_index": 0,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Quarter-labelled",
+     "period": "2026-Q4",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 1,
+     "source_module": "GL_MANUAL",
+     "status": "DRAFT",
+     "submitted_at": null,
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "c update outside quarter",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "PERIOD_DATE_MISMATCH: 2026-09-30 is outside 2026-Q4 [2026-10-01, 2026-12-31]."
+   }
+  }
+ ]
+}

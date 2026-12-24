@@ -1,0 +1,285 @@
+{
+ "module": "rest",
+ "case": "auth_unauthenticated",
+ "description": "The 401 shape of every path family without a valid principal.",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [],
+ "rules": {
+  "voucher_number": false,
+  "reporting_pack": false,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "anonymous GET /monolith/workspace",
+   "actor": "anonymous",
+   "method": "GET",
+   "path": "/api/v1/monolith/workspace"
+  },
+  {
+   "name": "anonymous GET /ledger/journals",
+   "actor": "anonymous",
+   "method": "GET",
+   "path": "/api/v1/ledger/journals"
+  },
+  {
+   "name": "anonymous GET /admin/overview",
+   "actor": "anonymous",
+   "method": "GET",
+   "path": "/api/v1/admin/overview"
+  },
+  {
+   "name": "anonymous GET /auth/me",
+   "actor": "anonymous",
+   "method": "GET",
+   "path": "/api/v1/auth/me"
+  },
+  {
+   "name": "anonymous GET /events/stream",
+   "actor": "anonymous",
+   "method": "GET",
+   "path": "/api/v1/events/stream"
+  },
+  {
+   "name": "anonymous GET /mcp/surfaces",
+   "actor": "anonymous",
+   "method": "GET",
+   "path": "/api/v1/mcp/surfaces"
+  },
+  {
+   "name": "anonymous GET /system/overview",
+   "actor": "anonymous",
+   "method": "GET",
+   "path": "/api/v1/system/overview"
+  },
+  {
+   "name": "anonymous GET /documents?entity_code=AU-OPC-01",
+   "actor": "anonymous",
+   "method": "GET",
+   "path": "/api/v1/documents?entity_code=AU-OPC-01"
+  },
+  {
+   "name": "anonymous POST /desktop/backup",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/desktop/backup"
+  },
+  {
+   "name": "anonymous POST /vouchers",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {}
+  },
+  {
+   "name": "anonymous POST /auth/logout",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/auth/logout"
+  },
+  {
+   "name": "bogus bearer",
+   "actor": "anonymous",
+   "method": "GET",
+   "path": "/api/v1/auth/me",
+   "headers": {
+    "Authorization": "Bearer aas1.nope"
+   }
+  },
+  {
+   "name": "non-bearer scheme",
+   "actor": "anonymous",
+   "method": "GET",
+   "path": "/api/v1/auth/me",
+   "headers": {
+    "Authorization": "Basic YWRtaW46eA=="
+   }
+  },
+  {
+   "name": "bogus session cookie",
+   "actor": "anonymous",
+   "method": "GET",
+   "path": "/api/v1/auth/me",
+   "headers": {
+    "Cookie": "aas_session=bogus"
+   }
+  },
+  {
+   "name": "fixture-shaped bearer of an unprovisioned key",
+   "actor": "anonymous",
+   "method": "GET",
+   "path": "/api/v1/auth/me",
+   "headers": {
+    "Authorization": "Bearer aas1.fixture-nobody-provisioned-this"
+   }
+  }
+ ],
+ "expected": [
+  {
+   "name": "anonymous GET /monolith/workspace",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer"
+   },
+   "body": {
+    "detail": "UNAUTHENTICATED"
+   }
+  },
+  {
+   "name": "anonymous GET /ledger/journals",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer"
+   },
+   "body": {
+    "detail": "UNAUTHENTICATED"
+   }
+  },
+  {
+   "name": "anonymous GET /admin/overview",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer"
+   },
+   "body": {
+    "detail": "UNAUTHENTICATED"
+   }
+  },
+  {
+   "name": "anonymous GET /auth/me",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer"
+   },
+   "body": {
+    "detail": "UNAUTHENTICATED"
+   }
+  },
+  {
+   "name": "anonymous GET /events/stream",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer"
+   },
+   "body": {
+    "detail": "UNAUTHENTICATED"
+   }
+  },
+  {
+   "name": "anonymous GET /mcp/surfaces",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer"
+   },
+   "body": {
+    "detail": "UNAUTHENTICATED"
+   }
+  },
+  {
+   "name": "anonymous GET /system/overview",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer"
+   },
+   "body": {
+    "detail": "UNAUTHENTICATED"
+   }
+  },
+  {
+   "name": "anonymous GET /documents?entity_code=AU-OPC-01",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer"
+   },
+   "body": {
+    "detail": "UNAUTHENTICATED"
+   }
+  },
+  {
+   "name": "anonymous POST /desktop/backup",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer"
+   },
+   "body": {
+    "detail": "UNAUTHENTICATED"
+   }
+  },
+  {
+   "name": "anonymous POST /vouchers",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer"
+   },
+   "body": {
+    "detail": "UNAUTHENTICATED"
+   }
+  },
+  {
+   "name": "anonymous POST /auth/logout",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer"
+   },
+   "body": {
+    "detail": "UNAUTHENTICATED"
+   }
+  },
+  {
+   "name": "bogus bearer",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer"
+   },
+   "body": {
+    "detail": "UNAUTHENTICATED"
+   }
+  },
+  {
+   "name": "non-bearer scheme",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer"
+   },
+   "body": {
+    "detail": "UNAUTHENTICATED"
+   }
+  },
+  {
+   "name": "bogus session cookie",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer"
+   },
+   "body": {
+    "detail": "UNAUTHENTICATED"
+   }
+  },
+  {
+   "name": "fixture-shaped bearer of an unprovisioned key",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer"
+   },
+   "body": {
+    "detail": "UNAUTHENTICATED"
+   }
+  }
+ ]
+}

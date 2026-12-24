@@ -1,0 +1,450 @@
+{
+ "module": "rest",
+ "case": "auth_admin",
+ "description": "ADMIN-only governance: overview and backup; separation from accounting reads.",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "admin-01",
+   "position_id": "ADMIN",
+   "display_name": "System administrator",
+   "is_human": true
+  },
+  {
+   "principal_key": "fm-human",
+   "position_id": "FINANCE_MANAGER",
+   "display_name": "Finance operator",
+   "is_human": true
+  }
+ ],
+ "rules": {
+  "voucher_number": false,
+  "reporting_pack": false,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "admin overview",
+   "actor": "admin-01",
+   "method": "GET",
+   "path": "/api/v1/admin/overview"
+  },
+  {
+   "name": "admin workspace denied",
+   "actor": "admin-01",
+   "method": "GET",
+   "path": "/api/v1/monolith/workspace"
+  },
+  {
+   "name": "admin reporting denied",
+   "actor": "admin-01",
+   "method": "GET",
+   "path": "/api/v1/reporting/AU-OPC-01/2026-10"
+  },
+  {
+   "name": "admin vouchers denied",
+   "actor": "admin-01",
+   "method": "GET",
+   "path": "/api/v1/vouchers?entity_code=AU-OPC-01"
+  },
+  {
+   "name": "admin backup",
+   "actor": "admin-01",
+   "method": "POST",
+   "path": "/api/v1/desktop/backup"
+  },
+  {
+   "name": "fm overview denied",
+   "actor": "fm-human",
+   "method": "GET",
+   "path": "/api/v1/admin/overview"
+  },
+  {
+   "name": "fm backup denied",
+   "actor": "fm-human",
+   "method": "POST",
+   "path": "/api/v1/desktop/backup"
+  },
+  {
+   "name": "admin overview after",
+   "actor": "admin-01",
+   "method": "GET",
+   "path": "/api/v1/admin/overview"
+  }
+ ],
+ "expected": [
+  {
+   "name": "admin overview",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "credentials": [],
+    "events": [
+     {
+      "detail": "",
+      "event": "LOGIN_OK",
+      "eventId": "<uuid>",
+      "principalKey": "admin-01",
+      "timestamp": 1792497600
+     },
+     {
+      "detail": "Local operator provisioning",
+      "event": "PRINCIPAL_PROVISIONED",
+      "eventId": "<uuid>",
+      "principalKey": "fm-human",
+      "timestamp": 1792497600
+     },
+     {
+      "detail": "Local operator provisioning",
+      "event": "PRINCIPAL_PROVISIONED",
+      "eventId": "<uuid>",
+      "principalKey": "admin-01",
+      "timestamp": 1792497600
+     }
+    ],
+    "principals": [
+     {
+      "displayName": "System administrator",
+      "isHuman": true,
+      "positionId": "ADMIN",
+      "principalKey": "admin-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "AP Clerk Bot (應付會計)",
+      "isHuman": false,
+      "positionId": "AP_CLERK",
+      "principalKey": "ap-clerk-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "AR Clerk Bot (應收會計)",
+      "isHuman": false,
+      "positionId": "AR_CLERK",
+      "principalKey": "ar-clerk-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "Auditor Bot (唯讀)",
+      "isHuman": false,
+      "positionId": "AUDITOR_READONLY",
+      "principalKey": "auditor-readonly-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "bookkeeper-and-split-agent",
+      "isHuman": false,
+      "positionId": "AP_CLERK",
+      "principalKey": "bookkeeper-maker-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "Cashier Bot (出納)",
+      "isHuman": false,
+      "positionId": "CASHIER",
+      "principalKey": "cashier-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "controller-reviewer-agent",
+      "isHuman": false,
+      "positionId": "GL_ACCOUNTANT",
+      "principalKey": "controller-checker-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "Griffin (CPA / External Reviewer)",
+      "isHuman": true,
+      "positionId": "CPA_ADVISOR",
+      "principalKey": "cpa-griffin",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "FA Clerk Bot (固定資產會計)",
+      "isHuman": false,
+      "positionId": "FA_CLERK",
+      "principalKey": "fa-clerk-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "Finance Manager Bot (財務經理)",
+      "isHuman": false,
+      "positionId": "FINANCE_MANAGER",
+      "principalKey": "finance-manager-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "Finance operator",
+      "isHuman": true,
+      "positionId": "FINANCE_MANAGER",
+      "principalKey": "fm-human",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "Founder / Director (human)",
+      "isHuman": true,
+      "positionId": "FOUNDER_DIRECTOR",
+      "principalKey": "founder-director-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "Chief Accountant Bot (會計主任)",
+      "isHuman": false,
+      "positionId": "GL_ACCOUNTANT",
+      "principalKey": "gl-chief-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "Tax Clerk Bot (稅務會計)",
+      "isHuman": false,
+      "positionId": "TAX_CLERK",
+      "principalKey": "tax-clerk-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "month-end-close-agent",
+      "isHuman": false,
+      "positionId": "GL_ACCOUNTANT",
+      "principalKey": "workpaper-close-01",
+      "status": "ACTIVE"
+     }
+    ],
+    "sessions": [
+     {
+      "expiresAt": 1792526400,
+      "principalId": "<uuid>",
+      "sessionId": "<hash>"
+     }
+    ]
+   }
+  },
+  {
+   "name": "admin workspace denied",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "WORKSPACE_SCOPE_REQUIRED: Use your position-scoped MCP surface."
+   }
+  },
+  {
+   "name": "admin reporting denied",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "ACCOUNTING_ACCESS_DENIED"
+   }
+  },
+  {
+   "name": "admin vouchers denied",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "ACCOUNTING_ACCESS_DENIED"
+   }
+  },
+  {
+   "name": "admin backup",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "backup_file": "<path>",
+    "backup_size_bytes": "<size>",
+    "status": "BACKUP_CREATED",
+    "timestamp": "<timestamp>"
+   }
+  },
+  {
+   "name": "fm overview denied",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "ADMIN_REQUIRED"
+   }
+  },
+  {
+   "name": "fm backup denied",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "ADMIN_REQUIRED"
+   }
+  },
+  {
+   "name": "admin overview after",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "credentials": [],
+    "events": [
+     {
+      "detail": "",
+      "event": "LOGIN_OK",
+      "eventId": "<uuid>",
+      "principalKey": "fm-human",
+      "timestamp": 1792497600
+     },
+     {
+      "detail": "",
+      "event": "LOGIN_OK",
+      "eventId": "<uuid>",
+      "principalKey": "admin-01",
+      "timestamp": 1792497600
+     },
+     {
+      "detail": "Local operator provisioning",
+      "event": "PRINCIPAL_PROVISIONED",
+      "eventId": "<uuid>",
+      "principalKey": "fm-human",
+      "timestamp": 1792497600
+     },
+     {
+      "detail": "Local operator provisioning",
+      "event": "PRINCIPAL_PROVISIONED",
+      "eventId": "<uuid>",
+      "principalKey": "admin-01",
+      "timestamp": 1792497600
+     }
+    ],
+    "principals": [
+     {
+      "displayName": "System administrator",
+      "isHuman": true,
+      "positionId": "ADMIN",
+      "principalKey": "admin-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "AP Clerk Bot (應付會計)",
+      "isHuman": false,
+      "positionId": "AP_CLERK",
+      "principalKey": "ap-clerk-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "AR Clerk Bot (應收會計)",
+      "isHuman": false,
+      "positionId": "AR_CLERK",
+      "principalKey": "ar-clerk-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "Auditor Bot (唯讀)",
+      "isHuman": false,
+      "positionId": "AUDITOR_READONLY",
+      "principalKey": "auditor-readonly-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "bookkeeper-and-split-agent",
+      "isHuman": false,
+      "positionId": "AP_CLERK",
+      "principalKey": "bookkeeper-maker-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "Cashier Bot (出納)",
+      "isHuman": false,
+      "positionId": "CASHIER",
+      "principalKey": "cashier-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "controller-reviewer-agent",
+      "isHuman": false,
+      "positionId": "GL_ACCOUNTANT",
+      "principalKey": "controller-checker-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "Griffin (CPA / External Reviewer)",
+      "isHuman": true,
+      "positionId": "CPA_ADVISOR",
+      "principalKey": "cpa-griffin",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "FA Clerk Bot (固定資產會計)",
+      "isHuman": false,
+      "positionId": "FA_CLERK",
+      "principalKey": "fa-clerk-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "Finance Manager Bot (財務經理)",
+      "isHuman": false,
+      "positionId": "FINANCE_MANAGER",
+      "principalKey": "finance-manager-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "Finance operator",
+      "isHuman": true,
+      "positionId": "FINANCE_MANAGER",
+      "principalKey": "fm-human",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "Founder / Director (human)",
+      "isHuman": true,
+      "positionId": "FOUNDER_DIRECTOR",
+      "principalKey": "founder-director-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "Chief Accountant Bot (會計主任)",
+      "isHuman": false,
+      "positionId": "GL_ACCOUNTANT",
+      "principalKey": "gl-chief-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "Tax Clerk Bot (稅務會計)",
+      "isHuman": false,
+      "positionId": "TAX_CLERK",
+      "principalKey": "tax-clerk-01",
+      "status": "ACTIVE"
+     },
+     {
+      "displayName": "month-end-close-agent",
+      "isHuman": false,
+      "positionId": "GL_ACCOUNTANT",
+      "principalKey": "workpaper-close-01",
+      "status": "ACTIVE"
+     }
+    ],
+    "sessions": [
+     {
+      "expiresAt": 1792526400,
+      "principalId": "<uuid>",
+      "sessionId": "<hash>"
+     },
+     {
+      "expiresAt": 1792526400,
+      "principalId": "<uuid>",
+      "sessionId": "<hash>"
+     }
+    ]
+   }
+  }
+ ]
+}

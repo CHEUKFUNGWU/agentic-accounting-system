@@ -116,3 +116,16 @@ At review time, no requirement candidate covered the following. On 2026-10-21 th
 ## Not covered
 
 Inventory, production and payroll controls; IT general controls beyond those already in ADR-0001 and BL-23; XBRL; live PostgreSQL behaviour; and jurisdiction-specific statutory requirements. Findings BL-30 to BL-36: remediation evidence recorded 2026-10-31 in the [REQ-0035 P1 phase evidence](2026-10-31-req-0035-p1-phase-evidence.md) (BL-31 at domain level; transport enforcement in P4). The one-person-company qualification was decided 2026-10-30 by active human-principal count ([SRC-0028](../01-inputs/2026-10-24-solo-mode-relaxation.md)). The BL-36 numbering default (neutral prefix-year-sequence) was set 2026-10-24 ([SRC-0027](../01-inputs/2026-10-24-bl14-bl31-bl36-decisions.md)). GAP-01 to GAP-07 were registered as requirement candidates REQ-0024 to REQ-0030 on 2026-10-21.
+
+## REQ-0035 P5: REST enforcement evidence (2026-12-19)
+
+The P1 domain fixes for BL-30/32/33/34/35/36 are enforced at the REST/workspace entrances and pinned against the reference's defective recordings as bounded expected divergences; phase evidence: [2026-12-19-req-0035-p5-phase-evidence.md](2026-12-19-req-0035-p5-phase-evidence.md).
+
+| Finding | REST/API enforcement (P5) | Regression test | Commit |
+| --- | --- | --- | --- |
+| BL-30 | document intake is lookup-only for counterparties | `TestBL30_no_implicit_counterparty_creation` + REST golden divergence | 8062bc1 |
+| BL-32 | monolith bill.create refuses duplicate vendor/reference unless an override is recorded | `TestBL32_duplicate_bills_rejected_with_recorded_override` + REST divergence | 8062bc1 |
+| BL-33 | bill.void / bill.reject reverse the original entry and keep the audit link | `TestBL33_void_reverses_through_correction_and_keeps_audit_link` + REST divergence | 8062bc1 |
+| BL-34 | supplied bill/invoice document dates are retained separately; pure workflow pins late-document correction routing | `TestBL34_dates_supplied_and_late_documents_route_to_correction` + REST divergence | 8062bc1 |
+| BL-35 | workspace projection derives aging bucket/Overdue status from due date at query time | `TestBL35_aging_derived_from_due_date_at_query_time` + REST divergence | 8062bc1 |
+| BL-36 | drafts have no voucher number; posting allocates continuous JV numbers | `TestBL36_DraftIDVoucherNumberSeparation` + REST divergence | 8062bc1 |

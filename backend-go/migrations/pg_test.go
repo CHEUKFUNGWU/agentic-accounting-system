@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -134,7 +135,8 @@ func TestPostgresMigrationsLegacyUpgrade(t *testing.T) {
 	if _, err := p.DownTo(ctx, finalVersion-1); err != nil {
 		t.Fatalf("DownTo(%d): %v", finalVersion-1, err)
 	}
-	for _, name := range []string{"command_receipts", "principals", "api_credentials"} {
+	for _, name := range []string{"command_receipts", "principals", "api_credentials",
+		"outbox_events", "outbox_deliveries"} {
 		if tableExistsPG(t, db, schema, name) {
 			t.Errorf("%s still present after downgrading past the new-behaviour migrations", name)
 		}
@@ -159,6 +161,70 @@ func TestPostgresMigrationsLegacyUpgrade(t *testing.T) {
 		'0.0000', '0.0000', '0.0000', '0.0000', '', '0.0000', '1.0000', 'BS', 'unbalanced',
 		'2026-01-01T00:00:00Z')`); err == nil {
 		t.Error("unbalanced journal line accepted on PG; ck_journal_line_debit_xor_credit did not survive the migration chain")
+	}
+}
+
+// TestPostgresOutboxPayloadVerbatim pins the reason 0009's payload column is
+// json and not jsonb (README reconciliation note 6). The reference's payload
+// shapes must cross the store byte for byte — key order included — and the
+// SQLite adapter stores them verbatim in TEXT; jsonb decomposes the document
+// and returns it in ITS form, so the two adapters would answer differently
+// for one input. Two properties are pinned separately, because one payload
+// can exhibit either without the other:
+//
+//   - whitespace: the adapters store the canonical COMPACT form
+//     (store.CompactJSON); jsonb always answers with ", " / ": ".
+//   - key order: jsonb sorts keys by length then bytes. journal.posted's keys
+//     happen to already be in that order, so it alone proves nothing;
+//     proposal.rejected's are not (the reference puts rejected_by before
+//     reason).
+//
+// The counterpoint through jsonb is asserted too — a test that only showed
+// json preserving text would pass even if jsonb did.
+func TestPostgresOutboxPayloadVerbatim(t *testing.T) {
+	db, ctx, _, p := openPGTestSchema(t)
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	compact := `{"posted_by":"cpa-griffin","entry_hash":"aa67","block_index":1,"trial_balance_columns":"period_op"}`
+	reordered := `{"rejected_by":"controller-reviewer-agent","reason":"Outside this position's auto-approve scope"}`
+	for i, payload := range []string{compact, reordered} {
+		if _, err := db.ExecContext(ctx, `INSERT INTO outbox_events (event_id, event_type, entity_code,
+			aggregate_id, payload_json, status, created_at)
+			VALUES ($1, 'x', 'AU-OPC-01', 'JV-1', $2, 'PENDING', '2026-01-01T00:00:00Z')`,
+			fmt.Sprintf("ev-%d", i), payload); err != nil {
+			t.Fatalf("insert outbox event %d: %v", i, err)
+		}
+		var stored string
+		if err := db.QueryRowContext(ctx, `SELECT payload_json::text FROM outbox_events WHERE event_id = $1`,
+			fmt.Sprintf("ev-%d", i)).Scan(&stored); err != nil {
+			t.Fatalf("read payload %d: %v", i, err)
+		}
+		if stored != payload {
+			t.Errorf("json column altered payload %d:\n got %q\nwant %q", i, stored, payload)
+		}
+	}
+	// jsonb re-spaces the compact form ...
+	var normalized string
+	if err := db.QueryRowContext(ctx, `SELECT $1::jsonb::text`, compact).Scan(&normalized); err != nil {
+		t.Fatalf("jsonb round trip (compact): %v", err)
+	}
+	if normalized == compact {
+		t.Errorf("jsonb returned the compact payload verbatim (%q); revisit note 6", normalized)
+	}
+	// ... and re-orders proposal.rejected: reason (6) sorts before rejected_by (11).
+	if err := db.QueryRowContext(ctx, `SELECT $1::jsonb::text`, reordered).Scan(&normalized); err != nil {
+		t.Fatalf("jsonb round trip (reordered): %v", err)
+	}
+	if strings.HasPrefix(normalized, `{"rejected_by"`) {
+		t.Errorf("jsonb kept the reference's rejected_by-before-reason order (%q); revisit note 6", normalized)
+	}
+	// An invalid document is refused by the column itself (the adapters
+	// refuse it on both dialects before reaching here).
+	if _, err := db.ExecContext(ctx, `INSERT INTO outbox_events (event_id, event_type, entity_code,
+		aggregate_id, payload_json, status, created_at)
+		VALUES ('ev-bad', 'x', 'AU-OPC-01', 'JV-1', '{not json', 'PENDING', '2026-01-01T00:00:00Z')`); err == nil {
+		t.Error("the json column accepted an invalid document")
 	}
 }
 
@@ -252,6 +318,8 @@ func assertPGFinalShape(t *testing.T, db *sql.DB, schema string) {
 		// wall reads principals and api_credentials).
 		"principals", "principal_secrets", "api_credentials", "auth_sessions",
 		"auth_events", "auth_throttles",
+		// 0009 outbox tables (P5's durable event bus, BL-26/BL-24).
+		"outbox_events", "outbox_deliveries",
 	}
 	for _, table := range wantTables {
 		if !tableExistsPG(t, db, schema, table) {
@@ -318,6 +386,19 @@ func assertPGFinalShape(t *testing.T, db *sql.DB, schema string) {
 		{"api_credentials", "revoked_at", "integer", 0, "YES", false, ""},
 		{"auth_events", "occurred_at", "integer", 0, "NO", false, ""},
 		{"auth_throttles", "bucket", "character varying", 64, "NO", false, ""},
+		// 0009 outbox tables. payload_json is json — NOT jsonb, which would
+		// reorder the payload's keys (README reconciliation note 6); pin the
+		// type so a regeneration of 0009 cannot silently normalize payloads.
+		{"outbox_events", "event_id", "character varying", 36, "NO", false, ""},
+		{"outbox_events", "seq", "bigint", 0, "NO", false, ""},
+		{"outbox_events", "payload_json", "json", 0, "NO", false, ""},
+		{"outbox_events", "status", "character varying", 16, "NO", false, ""},
+		{"outbox_events", "created_at", "timestamp with time zone", 0, "NO", false, ""},
+		{"outbox_deliveries", "delivery_id", "character varying", 36, "NO", false, ""},
+		{"outbox_deliveries", "attempts", "integer", 0, "NO", false, "0"},
+		{"outbox_deliveries", "next_attempt_at", "timestamp with time zone", 0, "NO", false, ""},
+		{"outbox_deliveries", "last_error", "character varying", 500, "NO", false, ""},
+		{"outbox_deliveries", "delivered_at", "timestamp with time zone", 0, "YES", false, ""},
 	}
 	for _, want := range wantColumns {
 		gotType, gotMax, gotNullable, gotDefault := columnInfoPG(t, db, schema, want.table, want.column)
@@ -351,6 +432,11 @@ func assertPGFinalShape(t *testing.T, db *sql.DB, schema string) {
 		"ix_journal_entries_voucher_no", "ix_journal_entries_period",
 		"ix_journal_entries_entry_layer", "ix_journal_entries_posted_at",
 		"ix_api_credentials_principal_id", "ix_api_credentials_token_hash",
+		// 0009: the event-type match EnsureDeliveries selects on, the due-claim
+		// scan, and the (event, subscription) uniqueness its insert-if-absent
+		// resolves against.
+		"ix_outbox_events_event_type", "ix_outbox_deliveries_due",
+		"uq_outbox_deliveries_event_subscription",
 	} {
 		if !indexes[name] {
 			t.Errorf("index %s missing after migrations", name)

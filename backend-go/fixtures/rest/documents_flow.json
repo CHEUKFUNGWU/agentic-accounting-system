@@ -1,0 +1,896 @@
+{
+ "module": "rest",
+ "case": "documents_flow",
+ "description": "Capture first: upload, convert to a draft voucher, review, post, void a second capture, download.",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "ap-clerk-01",
+   "position_id": "AP_CLERK",
+   "display_name": "AP Clerk Bot (應付會計)",
+   "is_human": false
+  },
+  {
+   "principal_key": "cpa-griffin",
+   "position_id": "CPA_ADVISOR",
+   "display_name": "Griffin (CPA / External Reviewer)",
+   "is_human": true
+  }
+ ],
+ "rules": {
+  "voucher_number": true,
+  "reporting_pack": false,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "upload",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/documents",
+   "form": {
+    "entity_code": "AU-OPC-01",
+    "doc_type": "bill",
+    "doc_date": "2026-10-12",
+    "counterparty_name": "",
+    "amount": "480.00",
+    "currency": "",
+    "note": "October hosting"
+   },
+   "file": {
+    "field": "file",
+    "filename": "supplier-invoice.txt",
+    "content_base64": "SU5WT0lDRSBJTlYtNzAwMwpBY21lIENsb3VkIFB0eSBMdGQKQW1vdW50IGR1ZSBBVUQgNDgwLjAwCkR1ZSAyMDI2LTExLTEyCg==",
+    "content_type": "text/plain"
+   },
+   "capture": {
+    "doc": "document.document_id"
+   }
+  },
+  {
+   "name": "upload same bytes",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/documents",
+   "form": {
+    "entity_code": "AU-OPC-01",
+    "doc_type": "INVOICE",
+    "doc_date": "2026-10-12",
+    "amount": "480.00"
+   },
+   "file": {
+    "field": "file",
+    "filename": "same-bytes.txt",
+    "content_base64": "SU5WT0lDRSBJTlYtNzAwMwpBY21lIENsb3VkIFB0eSBMdGQKQW1vdW50IGR1ZSBBVUQgNDgwLjAwCkR1ZSAyMDI2LTExLTEyCg==",
+    "content_type": "text/plain"
+   }
+  },
+  {
+   "name": "documents list",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/documents?entity_code=AU-OPC-01"
+  },
+  {
+   "name": "to-voucher",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/documents/{doc}/to-voucher",
+   "json": {
+    "debit_account_code": "6100",
+    "credit_account_code": "1420",
+    "memo": "October hosting"
+   },
+   "capture": {
+    "jid": "journal_id"
+   }
+  },
+  {
+   "name": "voucher from document",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/vouchers/{jid}"
+  },
+  {
+   "name": "to-voucher again",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/documents/{doc}/to-voucher",
+   "json": {
+    "debit_account_code": "6100",
+    "credit_account_code": "1420"
+   }
+  },
+  {
+   "name": "submit",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/submit",
+   "json": {}
+  },
+  {
+   "name": "approve",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/approve",
+   "json": {}
+  },
+  {
+   "name": "document linked",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/documents?entity_code=AU-OPC-01"
+  },
+  {
+   "name": "download file",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/documents/{doc}/file"
+  },
+  {
+   "name": "upload second",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/documents",
+   "form": {
+    "entity_code": "AU-OPC-01",
+    "doc_type": "receipt",
+    "doc_date": "2026-10-15",
+    "counterparty_name": "",
+    "amount": "90.00",
+    "currency": "",
+    "note": "October hosting"
+   },
+   "file": {
+    "field": "file",
+    "filename": "director-receipt.txt",
+    "content_base64": "SU5WT0lDRSBJTlYtNzAwNApBY21lIENsb3VkIFB0eSBMdGQKQW1vdW50IGR1ZSBBVUQgOTAuMDAKUGFpZCBieSBkaXJlY3Rvcgo=",
+    "content_type": "text/plain"
+   },
+   "capture": {
+    "doc2": "document.document_id"
+   }
+  },
+  {
+   "name": "void without reason",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/documents/{doc2}/void",
+   "json": {}
+  },
+  {
+   "name": "void",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/documents/{doc2}/void",
+   "json": {
+    "reason": "Paid personally; re-enter via expense split"
+   }
+  },
+  {
+   "name": "void posted document",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/documents/{doc}/void",
+   "json": {
+    "reason": "x"
+   }
+  },
+  {
+   "name": "to-voucher voided",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/documents/{doc2}/to-voucher",
+   "json": {
+    "debit_account_code": "6100",
+    "credit_account_code": "1420"
+   }
+  },
+  {
+   "name": "documents list final",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/documents?entity_code=AU-OPC-01"
+  },
+  {
+   "name": "documents void filter",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/documents?entity_code=AU-OPC-01&status=VOID"
+  },
+  {
+   "name": "vouchers list",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/vouchers?entity_code=AU-OPC-01"
+  }
+ ],
+ "expected": [
+  {
+   "name": "upload",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "document": {
+     "amount": "480.0000",
+     "counterparty_id": null,
+     "counterparty_name": "",
+     "created_at": "2026-10-20T12:00:00",
+     "currency": "AUD",
+     "doc_date": "2026-10-12",
+     "doc_type": "BILL",
+     "document_id": "<uuid>",
+     "entity_code": "AU-OPC-01",
+     "filename": "supplier-invoice.txt",
+     "journal_id": null,
+     "mime": "text/plain",
+     "note": "October hosting",
+     "posted_at": null,
+     "sha256": "00b62d9d96d570b84239f98b3b8762bd3192923859fa2cb9a3b371d7c80da2f6",
+     "size": 73,
+     "status": "NEW",
+     "stored_name": "<stored>",
+     "uploaded_by": "ap-clerk-01"
+    }
+   }
+  },
+  {
+   "name": "upload same bytes",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "document": {
+     "amount": "480.0000",
+     "counterparty_id": null,
+     "counterparty_name": "",
+     "created_at": "2026-10-20T12:00:00",
+     "currency": "AUD",
+     "doc_date": "2026-10-12",
+     "doc_type": "BILL",
+     "document_id": "<uuid>",
+     "entity_code": "AU-OPC-01",
+     "filename": "supplier-invoice.txt",
+     "journal_id": null,
+     "mime": "text/plain",
+     "note": "October hosting",
+     "posted_at": null,
+     "sha256": "00b62d9d96d570b84239f98b3b8762bd3192923859fa2cb9a3b371d7c80da2f6",
+     "size": 73,
+     "status": "NEW",
+     "stored_name": "<stored>",
+     "uploaded_by": "ap-clerk-01"
+    }
+   }
+  },
+  {
+   "name": "documents list",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "counts": {
+     "NEW": 1
+    },
+    "documents": [
+     {
+      "amount": "480.0000",
+      "counterparty_id": null,
+      "counterparty_name": "",
+      "created_at": "2026-10-20T12:00:00",
+      "currency": "AUD",
+      "doc_date": "2026-10-12",
+      "doc_type": "BILL",
+      "document_id": "<uuid>",
+      "entity_code": "AU-OPC-01",
+      "filename": "supplier-invoice.txt",
+      "journal_id": null,
+      "mime": "text/plain",
+      "note": "October hosting",
+      "posted_at": null,
+      "sha256": "00b62d9d96d570b84239f98b3b8762bd3192923859fa2cb9a3b371d7c80da2f6",
+      "size": 73,
+      "status": "NEW",
+      "stored_name": "<stored>",
+      "uploaded_by": "ap-clerk-01"
+     }
+    ]
+   }
+  },
+  {
+   "name": "to-voucher",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "journal_id": "<uuid>",
+    "status": "DRAFT",
+    "voucher_no": "<voucher-no>"
+   }
+  },
+  {
+   "name": "voucher from document",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "voucher": {
+     "accounting_date": "2026-10-12",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 1,
+     "block_index": 0,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [
+      {
+       "kind": "voucher_attachment",
+       "mime": "text/plain",
+       "name": "supplier-invoice.txt",
+       "sha256": "00b62d9d96d570b84239f98b3b8762bd3192923859fa2cb9a3b371d7c80da2f6",
+       "size": 73,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "0.0000",
+       "debit": "480.0000",
+       "line_number": 1,
+       "memo": "October hosting",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "480.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "October hosting",
+       "tax_code": ""
+      }
+     ],
+     "memo": "October hosting",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 0,
+     "source_module": "GL_MANUAL",
+     "status": "DRAFT",
+     "submitted_at": null,
+     "total_credit": "480.0000",
+     "total_debit": "480.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "to-voucher again",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "DOCUMENT_ALREADY_USED: Exact source already has a journal."
+   }
+  },
+  {
+   "name": "submit",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-12",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 1,
+     "block_index": 0,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [
+      {
+       "kind": "voucher_attachment",
+       "mime": "text/plain",
+       "name": "supplier-invoice.txt",
+       "sha256": "00b62d9d96d570b84239f98b3b8762bd3192923859fa2cb9a3b371d7c80da2f6",
+       "size": 73,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "0.0000",
+       "debit": "480.0000",
+       "line_number": 1,
+       "memo": "October hosting",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "480.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "October hosting",
+       "tax_code": ""
+      }
+     ],
+     "memo": "October hosting",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 1,
+     "source_module": "GL_MANUAL",
+     "status": "PENDING_CHECKER",
+     "submitted_at": "2026-10-20T12:00:00Z",
+     "total_credit": "480.0000",
+     "total_debit": "480.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "approve",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "entry_status": "POSTED",
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-12",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": "Griffin (CPA / External Reviewer)",
+     "approved_by_principal_key": "cpa-griffin",
+     "attachment_count": 1,
+     "block_index": 1,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": "<hash>",
+     "evidence_uris": [
+      {
+       "kind": "voucher_attachment",
+       "mime": "text/plain",
+       "name": "supplier-invoice.txt",
+       "sha256": "00b62d9d96d570b84239f98b3b8762bd3192923859fa2cb9a3b371d7c80da2f6",
+       "size": 73,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "0.0000",
+       "debit": "480.0000",
+       "line_number": 1,
+       "memo": "October hosting",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "480.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "October hosting",
+       "tax_code": ""
+      }
+     ],
+     "memo": "October hosting",
+     "period": "2026-10",
+     "posted_at": "2026-10-20T12:00:00",
+     "prev_entry_hash": "<hash>",
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 2,
+     "source_module": "GL_MANUAL",
+     "status": "POSTED",
+     "submitted_at": "2026-10-20T12:00:00",
+     "total_credit": "480.0000",
+     "total_debit": "480.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "document linked",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "counts": {
+     "POSTED": 1
+    },
+    "documents": [
+     {
+      "amount": "480.0000",
+      "counterparty_id": null,
+      "counterparty_name": "",
+      "created_at": "2026-10-20T12:00:00",
+      "currency": "AUD",
+      "doc_date": "2026-10-12",
+      "doc_type": "BILL",
+      "document_id": "<uuid>",
+      "entity_code": "AU-OPC-01",
+      "filename": "supplier-invoice.txt",
+      "journal_id": "<uuid>",
+      "mime": "text/plain",
+      "note": "October hosting",
+      "posted_at": "2026-10-20T12:00:00",
+      "sha256": "00b62d9d96d570b84239f98b3b8762bd3192923859fa2cb9a3b371d7c80da2f6",
+      "size": 73,
+      "status": "POSTED",
+      "stored_name": "<stored>",
+      "uploaded_by": "ap-clerk-01"
+     }
+    ]
+   }
+  },
+  {
+   "name": "download file",
+   "status": 200,
+   "headers": {
+    "content-type": "text/plain; charset=utf-8"
+   },
+   "body": {
+    "$text": "INVOICE INV-7003\nAcme Cloud Pty Ltd\nAmount due AUD 480.00\nDue 2026-11-12\n"
+   }
+  },
+  {
+   "name": "upload second",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "document": {
+     "amount": "90.0000",
+     "counterparty_id": null,
+     "counterparty_name": "",
+     "created_at": "2026-10-20T12:00:00",
+     "currency": "AUD",
+     "doc_date": "2026-10-15",
+     "doc_type": "RECEIPT",
+     "document_id": "<uuid>",
+     "entity_code": "AU-OPC-01",
+     "filename": "director-receipt.txt",
+     "journal_id": null,
+     "mime": "text/plain",
+     "note": "October hosting",
+     "posted_at": null,
+     "sha256": "f8fa01434cdaf8f639d68aea15ecad10d2cd0965262e613b6bc08e65e60aa863",
+     "size": 74,
+     "status": "NEW",
+     "stored_name": "<stored>",
+     "uploaded_by": "ap-clerk-01"
+    }
+   }
+  },
+  {
+   "name": "void without reason",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "REASON_REQUIRED: 作廢必須填寫理由。"
+   }
+  },
+  {
+   "name": "void",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "document_id": "<uuid>",
+    "status": "VOID"
+   }
+  },
+  {
+   "name": "void posted document",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "DOCUMENT_LINKED: Source already has a journal."
+   }
+  },
+  {
+   "name": "to-voucher voided",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "DOCUMENT_ALREADY_USED: Canonical document is not NEW."
+   }
+  },
+  {
+   "name": "documents list final",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "counts": {
+     "POSTED": 1,
+     "VOID": 1
+    },
+    "documents": [
+     {
+      "amount": "90.0000",
+      "counterparty_id": null,
+      "counterparty_name": "",
+      "created_at": "2026-10-20T12:00:00",
+      "currency": "AUD",
+      "doc_date": "2026-10-15",
+      "doc_type": "RECEIPT",
+      "document_id": "<uuid>",
+      "entity_code": "AU-OPC-01",
+      "filename": "director-receipt.txt",
+      "journal_id": null,
+      "mime": "text/plain",
+      "note": "Paid personally; re-enter via expense split",
+      "posted_at": null,
+      "sha256": "f8fa01434cdaf8f639d68aea15ecad10d2cd0965262e613b6bc08e65e60aa863",
+      "size": 74,
+      "status": "VOID",
+      "stored_name": "<stored>",
+      "uploaded_by": "ap-clerk-01"
+     },
+     {
+      "amount": "480.0000",
+      "counterparty_id": null,
+      "counterparty_name": "",
+      "created_at": "2026-10-20T12:00:00",
+      "currency": "AUD",
+      "doc_date": "2026-10-12",
+      "doc_type": "BILL",
+      "document_id": "<uuid>",
+      "entity_code": "AU-OPC-01",
+      "filename": "supplier-invoice.txt",
+      "journal_id": "<uuid>",
+      "mime": "text/plain",
+      "note": "October hosting",
+      "posted_at": "2026-10-20T12:00:00",
+      "sha256": "00b62d9d96d570b84239f98b3b8762bd3192923859fa2cb9a3b371d7c80da2f6",
+      "size": 73,
+      "status": "POSTED",
+      "stored_name": "<stored>",
+      "uploaded_by": "ap-clerk-01"
+     }
+    ]
+   }
+  },
+  {
+   "name": "documents void filter",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "counts": {
+     "VOID": 1
+    },
+    "documents": [
+     {
+      "amount": "90.0000",
+      "counterparty_id": null,
+      "counterparty_name": "",
+      "created_at": "2026-10-20T12:00:00",
+      "currency": "AUD",
+      "doc_date": "2026-10-15",
+      "doc_type": "RECEIPT",
+      "document_id": "<uuid>",
+      "entity_code": "AU-OPC-01",
+      "filename": "director-receipt.txt",
+      "journal_id": null,
+      "mime": "text/plain",
+      "note": "Paid personally; re-enter via expense split",
+      "posted_at": null,
+      "sha256": "f8fa01434cdaf8f639d68aea15ecad10d2cd0965262e613b6bc08e65e60aa863",
+      "size": 74,
+      "status": "VOID",
+      "stored_name": "<stored>",
+      "uploaded_by": "ap-clerk-01"
+     }
+    ]
+   }
+  },
+  {
+   "name": "vouchers list",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "counts": {
+     "POSTED": 4
+    },
+    "vouchers": [
+     {
+      "accounting_date": "2026-09-30",
+      "ai_confidence_score": "1.0000",
+      "ai_reasoning_summary": "遷移：非業務分錄，無複核人。",
+      "approved_by_principal_key": "system-migration",
+      "attachment_count": 0,
+      "block_index": 0,
+      "created_by_principal_key": "system-migration",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": null,
+      "journal_id": "MIGRATION-AU-OPC-01-OPENING",
+      "line_count": 9,
+      "memo": "系統遷移憑證：由舊試算表種子產生（期初餘額）",
+      "period": "2026-09",
+      "posted_at": null,
+      "prev_entry_hash": null,
+      "reject_reason": null,
+      "reversal_of_journal_id": null,
+      "revision": 0,
+      "source_module": "MIGRATION",
+      "status": "POSTED",
+      "submitted_at": null,
+      "total_credit": "143000.0000",
+      "total_debit": "143000.0000",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "accounting_date": "2026-10-12",
+      "ai_confidence_score": "1.0000",
+      "ai_reasoning_summary": "",
+      "approved_by_principal_key": "cpa-griffin",
+      "attachment_count": 1,
+      "block_index": 1,
+      "created_by_principal_key": "ap-clerk-01",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": "<hash>",
+      "journal_id": "<uuid>",
+      "line_count": 2,
+      "memo": "October hosting",
+      "period": "2026-10",
+      "posted_at": "2026-10-20T12:00:00",
+      "prev_entry_hash": "<hash>",
+      "reject_reason": null,
+      "reversal_of_journal_id": null,
+      "revision": 2,
+      "source_module": "GL_MANUAL",
+      "status": "POSTED",
+      "submitted_at": "2026-10-20T12:00:00",
+      "total_credit": "480.0000",
+      "total_debit": "480.0000",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "accounting_date": "2026-10-15",
+      "ai_confidence_score": "1.0000",
+      "ai_reasoning_summary": "遷移：非業務分錄，無複核人。",
+      "approved_by_principal_key": "system-migration",
+      "attachment_count": 0,
+      "block_index": 0,
+      "created_by_principal_key": "system-migration",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": null,
+      "journal_id": "MIGRATION-AU-OPC-01-OPERATIONAL",
+      "line_count": 12,
+      "memo": "系統遷移憑證：由舊試算表種子產生（本期發生額）",
+      "period": "2026-10",
+      "posted_at": null,
+      "prev_entry_hash": null,
+      "reject_reason": null,
+      "reversal_of_journal_id": null,
+      "revision": 0,
+      "source_module": "MIGRATION",
+      "status": "POSTED",
+      "submitted_at": null,
+      "total_credit": "429500.0000",
+      "total_debit": "429500.0000",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "accounting_date": "2026-10-28",
+      "ai_confidence_score": "1.0000",
+      "ai_reasoning_summary": "遷移：非業務分錄，無複核人。",
+      "approved_by_principal_key": "system-migration",
+      "attachment_count": 0,
+      "block_index": 0,
+      "created_by_principal_key": "system-migration",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": null,
+      "journal_id": "MIGRATION-AU-OPC-01-AJE_MONTH_END",
+      "line_count": 7,
+      "memo": "系統遷移憑證：由舊試算表種子產生（期末調整分錄）",
+      "period": "2026-10",
+      "posted_at": null,
+      "prev_entry_hash": null,
+      "reject_reason": null,
+      "reversal_of_journal_id": null,
+      "revision": 0,
+      "source_module": "MIGRATION",
+      "status": "POSTED",
+      "submitted_at": null,
+      "total_credit": "18200.0000",
+      "total_debit": "18200.0000",
+      "voucher_no": "<voucher-no>"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -48,3 +48,181 @@ entries:
       is the finding's reproduction scenario (the 1210 ledger over the
       seeded original+reversal); every non-reversal ledger read keeps full
       golden parity.
+  - finding: BL-08
+    module: rest
+    scenario: bl08_detach_only_attachment_then_submit
+    test: TestBL08RESTActiveEvidenceAtSubmit
+    reason: >
+      The reference's submit_voucher treated any non-empty evidence_uris as
+      proof, so detaching the only attachment left a truthy tombstone that
+      submitted and posted without active evidence (BL-08). The Go submit
+      path requires an ACTIVE voucher_attachment (or a reversal_of record
+      bound to the original's entry hash) and refuses with
+      EVIDENCE_REQUIRED_VIOLATION. This REST fixture reproduces that defect;
+      the fixed behaviour is pinned by the REST and MCP BL-08 regression
+      tests. In-scope non-tombstone flows keep golden parity.
+  - finding: BL-09
+    module: rest
+    scenario: bl09_bank_exception_duplicates_settlement
+    test: TestBL09_bank_exception_matches_instead_of_doubling
+    reason: >
+      The reference's bank.exception posted a second expense for a movement
+      that already matched a paid bill, double-counting cash (BL-09). The Go
+      command resolves the existing unreconciled ledger cash movement (or an
+      approved bill / open invoice candidate) first and posts nothing when it
+      matches. The fixture is the finding's reproduction scenario; genuine
+      exceptions still post the reference's classified pair.
+  - finding: BL-10
+    module: rest
+    scenario: bl10_control_account_journal_bypasses_subledger
+    test: TestBL10_control_account_postings_allocate_or_reject
+    reason: >
+      The reference allowed an ordinary manual journal to credit the 1100
+      receivables control account without a subledger allocation, leaving the
+      invoice collectible and double-counting the later collection (BL-10).
+      The Go journal.create validates subledger allocations (or refuses the
+      control-side posting), so this reproduction scenario diverges; ordinary
+      non-control journals keep golden parity.
+  - finding: BL-11
+    module: rest
+    scenario: bl11_depreciation_without_acquisition
+    test: TestBL11_depreciation_requires_capitalization
+    reason: >
+      The reference registered a 1,200 asset with no capitalization posting
+      and depreciated it anyway (BL-11). The Go asset.depreciate gates every
+      due asset on a POSTED capitalization entry whose debit equals the
+      registered cost, so the finding's fixture refuses the run; the pure
+      workflow and REST regressions pin the fixed rule.
+  - finding: BL-14
+    module: rest
+    scenario: bl14_pack_next_period
+    test: TestBL14_financial_statements_anchor_to_fiscal_window
+    reason: >
+      The reference's reporting pack computed P&L bands all-time, so the
+      2026-11 pack carried October's revenue and margins (BL-14). The Go pack
+      anchors financial statements and P&L bands to the requested period's
+      activity (window basis, with cumulative figures only where the reference
+      names them), so the 2026-11 and 2026-09 fixture packs differ by design;
+      the fixture is the finding's reproduction scenario.
+  - finding: BL-20
+    module: rest
+    scenario: bl20_pack_fabricated_input_credit
+    test: TestPackZeroInputCreditsEvenWithPrepay
+    reason: >
+      The reference fabricated input-tax credit boxes from the prepayment
+      balance (AU 5,400; CN 4,950) with no supporting transaction (BL-20).
+      The Go pack reports zero fabricated input credits and keeps the
+      not-filing-ready disclosure; the fixture is the finding's exact
+      reproduction scenario with a non-zero prepayment.
+  - finding: BL-21
+    module: rest
+    scenario: bl21_provision_inputs_editable
+    test: TestBL21_provision_inputs_freeze_after_posting
+    reason: >
+      The reference let a posted tax provision's inputs change from 210 to
+      420 while the journal remained 210 (BL-21). The Go tax.update freezes
+      taxableBase and creditsAndDeductions once a provisionJournalId exists
+      and refuses with PROVISION_INPUTS_FROZEN; status-only updates remain
+      allowed. The fixture is the finding's reproduction scenario.
+  - finding: BL-24
+    module: rest
+    scenario: bl24_webhook_500_marked_dispatched
+    test: TestBL24FailedDeliveryStaysPendingAndRetries
+    reason: >
+      The reference treated any completed HTTP exchange as delivered, marking
+      an HTTP 500 response DISPATCHED with no retry (BL-24). The Go durable
+      dispatcher requires a 2xx response; a 500 records a failed attempt,
+      leaves the delivery PENDING with a backoff, and the event remains
+      PENDING. The fixture reproduces the 500-marked-dispatched defect and
+      also carries BL-36 draft numbering, both fixed in Go.
+  - finding: BL-26
+    module: rest
+    scenario: bl26_events_lost_after_restart
+    test: TestBL26OutboxSurvivesRestart
+    reason: >
+      The reference kept outbox events in process memory, so a restart
+      dropped the posted journal's history (BL-26). The Go outbox is a
+      durable table committed in the same transaction as the command; after
+      a restart the event is still readable. The fixture is the finding's
+      reproduction scenario.
+  - finding: BL-27
+    module: rest
+    scenario: bl27_money_precision_lost
+    test: TestBL27_exact_decimal_round_trip
+    reason: >
+      The reference converted journal amounts through float64, accepting
+      999999999999.9997 as 999999999999.9998 (BL-27). The Go monolith
+      stores exact decimal money end to end, so the fixture's value remains
+      999999999999.9997; the pure workflow money regression pins the rule.
+  - finding: BL-28
+    module: rest
+    scenario: bl28_ingress_replay_duplicates
+    test: TestBL28IngressReplayIsIdempotent
+    reason: >
+      The reference created a new independently postable journal for every
+      retry of the same webhook payload and AJE, with or without an
+      Idempotency-Key (BL-28). The Go legacy ingress uses per
+      principal/entity/payload-hash receipts, returning the first outcome on
+      replay and writing nothing; pending_count is 3 instead of 6. The
+      fixture is the finding's reproduction scenario.
+  - finding: BL-30
+    module: rest
+    scenario: bl30_document_creates_counterparty
+    test: TestBL30_no_implicit_counterparty_creation
+    reason: >
+      The reference's document upload silently created a vendor master record
+      from counterparty_name (BL-30). The Go document intake resolves
+      counterparties lookup-only: an unknown name leaves counterparty_id
+      null and creates no master row. The fixture is the finding's
+      reproduction scenario.
+  - finding: BL-32
+    module: rest
+    scenario: bl32_duplicate_bill_accepted
+    test: TestBL32_duplicate_bills_rejected_with_recorded_override
+    reason: >
+      The reference accepted the same vendor/reference bill repeatedly
+      (BL-32). The Go bill.create detects duplicates against live bills and
+      refuses unless a recorded override (reason and deciding principal) is
+      supplied. The fixture reproduces the duplicate acceptance defect.
+  - finding: BL-33
+    module: rest
+    scenario: bl33_bill_cannot_be_voided
+    test: TestBL33_void_reverses_through_correction_and_keeps_audit_link
+    reason: >
+      The reference had no void or reject transition for a bill whose charge
+      had already posted (BL-33). The Go bill.void and bill.reject transitions
+      reverse the original entry through the correction workflow and record
+      the deciding principal, reason and original entry link. The fixture
+      reproduces the missing transitions.
+  - finding: BL-34
+    module: rest
+    scenario: bl34_document_date_ignored
+    test: TestBL34_dates_supplied_and_late_documents_route_to_correction
+    reason: >
+      The reference ignored a supplied prior-period bill/invoice document
+      date and recognized it on today's date (BL-34). The Go document
+      commands retain the supplied document date separately from the
+      accounting date (with an explicit fallback to today only when no
+      document date is supplied, preserving the legacy workspace flow). The
+      fixture is the finding's reproduction scenario.
+  - finding: BL-35
+    module: rest
+    scenario: bl35_aging_never_recalculated
+    test: TestBL35_aging_derived_from_due_date_at_query_time
+    reason: >
+      The reference stored agingBucket "Current" at creation and never
+      recomputed it, so an invoice due 2026-09-30 stayed Current (BL-35).
+      The Go workspace projection derives every open receivable's bucket and
+      Overdue status from dueDate as of the workspace period end; the
+      fixture reproduces the stored-bucket defect.
+  - finding: BL-36
+    module: rest
+    scenario: bl36_draft_voucher_number
+    test: TestBL36_DraftIDVoucherNumberSeparation
+    reason: >
+      The reference allocated a sequential voucher number at draft creation,
+      consuming it even if the draft was voided (BL-36). The Go draft carries
+      no voucher_no (its journal_id is the draft id); the number is allocated
+      only inside the posting transaction in the neutral JV-YYYY-NNNN format.
+      The fixture is the finding's reproduction scenario and keeps the
+      reference's draft number verbatim.

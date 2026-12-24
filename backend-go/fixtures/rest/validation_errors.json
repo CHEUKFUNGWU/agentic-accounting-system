@@ -1,0 +1,698 @@
+{
+ "module": "rest",
+ "case": "validation_errors",
+ "description": "FastAPI validation bodies (422) and not-found shapes the frontend surfaces.",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "ap-clerk-01",
+   "position_id": "AP_CLERK",
+   "display_name": "AP Clerk Bot (應付會計)",
+   "is_human": false
+  },
+  {
+   "principal_key": "cpa-griffin",
+   "position_id": "CPA_ADVISOR",
+   "display_name": "Griffin (CPA / External Reviewer)",
+   "is_human": true
+  },
+  {
+   "principal_key": "fm-human",
+   "position_id": "FINANCE_MANAGER",
+   "display_name": "Finance operator",
+   "is_human": true
+  }
+ ],
+ "rules": {
+  "voucher_number": true,
+  "reporting_pack": false,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "login empty username",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "json": {
+    "username": "",
+    "password": "x"
+   }
+  },
+  {
+   "name": "login extra field",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "json": {
+    "username": "cpa-griffin",
+    "password": "x",
+    "role": "ADMIN"
+   }
+  },
+  {
+   "name": "login non-object",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "json": [
+    "x"
+   ]
+  },
+  {
+   "name": "voucher extra field",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "created_by_principal_key": "cpa-griffin"
+   }
+  },
+  {
+   "name": "voucher line wrong type",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "abc"
+     },
+     {
+      "account_code": "1420",
+      "credit": 5
+     }
+    ]
+   }
+  },
+  {
+   "name": "voucher line missing account",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "lines": [
+     {
+      "debit": "10"
+     },
+     {
+      "account_code": "1420",
+      "credit": "10"
+     }
+    ]
+   }
+  },
+  {
+   "name": "voucher no body",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers"
+  },
+  {
+   "name": "monolith missing commandId",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/monolith/commands",
+   "json": {
+    "action": "journal.create",
+    "payload": {},
+    "revision": 0
+   }
+  },
+  {
+   "name": "monolith bad revision and uuid",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/monolith/commands",
+   "json": {
+    "action": "x",
+    "payload": {},
+    "revision": -1,
+    "commandId": "nope"
+   }
+  },
+  {
+   "name": "monolith extra field",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/monolith/commands",
+   "json": {
+    "action": "x",
+    "payload": {},
+    "revision": 0,
+    "commandId": "10000000-0000-4000-8000-000000000001",
+    "actor": "me"
+   }
+  },
+  {
+   "name": "monolith invalid json",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/monolith/commands",
+   "raw_base64": "e2JhZCBqc29u",
+   "content_type": "application/json"
+  },
+  {
+   "name": "monolith payload not object",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/monolith/commands",
+   "json": {
+    "action": "x",
+    "payload": [],
+    "revision": 0,
+    "commandId": "10000000-0000-4000-8000-000000000002"
+   }
+  },
+  {
+   "name": "document missing file",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/documents",
+   "form": {
+    "entity_code": "AU-OPC-01"
+   }
+  },
+  {
+   "name": "document missing entity",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/documents",
+   "file": {
+    "field": "file",
+    "filename": "a.txt",
+    "content_base64": "eA==",
+    "content_type": "text/plain"
+   }
+  },
+  {
+   "name": "to-voucher extra field",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/documents/00000000-0000-0000-0000-000000000000/to-voucher",
+   "json": {
+    "debit_account_code": "6100",
+    "credit_account_code": "1420",
+    "entity": "x"
+   }
+  },
+  {
+   "name": "reject reason wrong type",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/vouchers/00000000-0000-0000-0000-000000000000/reject",
+   "json": {
+    "reason": 5
+   }
+  },
+  {
+   "name": "aje missing fields",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/reporting/aje",
+   "json": {
+    "debit_account_code": "6100"
+   }
+  },
+  {
+   "name": "review extra field",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/journals/00000000-0000-0000-0000-000000000000/review",
+   "json": {
+    "action": "APPROVE",
+    "reviewer_principal_key": "x"
+   }
+  },
+  {
+   "name": "lock extra field",
+   "actor": "fm-human",
+   "method": "POST",
+   "path": "/api/v1/reporting/AU-OPC-01/2026-10/lock",
+   "json": {
+    "x": 1
+   }
+  },
+  {
+   "name": "voucher not found",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/vouchers/nope"
+  },
+  {
+   "name": "unknown route",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/nope"
+  }
+ ],
+ "expected": [
+  {
+   "name": "login empty username",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "ctx": {
+       "min_length": 1
+      },
+      "input": "",
+      "loc": [
+       "body",
+       "username"
+      ],
+      "msg": "String should have at least 1 character",
+      "type": "string_too_short"
+     }
+    ]
+   }
+  },
+  {
+   "name": "login extra field",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "input": "ADMIN",
+      "loc": [
+       "body",
+       "role"
+      ],
+      "msg": "Extra inputs are not permitted",
+      "type": "extra_forbidden"
+     }
+    ]
+   }
+  },
+  {
+   "name": "login non-object",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "input": [
+       "x"
+      ],
+      "loc": [
+       "body"
+      ],
+      "msg": "Input should be a valid dictionary or object to extract fields from",
+      "type": "model_attributes_type"
+     }
+    ]
+   }
+  },
+  {
+   "name": "voucher extra field",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "input": "cpa-griffin",
+      "loc": [
+       "body",
+       "created_by_principal_key"
+      ],
+      "msg": "Extra inputs are not permitted",
+      "type": "extra_forbidden"
+     }
+    ]
+   }
+  },
+  {
+   "name": "voucher line wrong type",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "input": 5,
+      "loc": [
+       "body",
+       "lines",
+       1,
+       "credit"
+      ],
+      "msg": "Input should be a valid string",
+      "type": "string_type"
+     }
+    ]
+   }
+  },
+  {
+   "name": "voucher line missing account",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "input": {
+       "debit": "10"
+      },
+      "loc": [
+       "body",
+       "lines",
+       0,
+       "account_code"
+      ],
+      "msg": "Field required",
+      "type": "missing"
+     }
+    ]
+   }
+  },
+  {
+   "name": "voucher no body",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "input": null,
+      "loc": [
+       "body"
+      ],
+      "msg": "Field required",
+      "type": "missing"
+     }
+    ]
+   }
+  },
+  {
+   "name": "monolith missing commandId",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "input": {
+       "action": "journal.create",
+       "payload": {},
+       "revision": 0
+      },
+      "loc": [
+       "body",
+       "commandId"
+      ],
+      "msg": "Field required",
+      "type": "missing"
+     }
+    ]
+   }
+  },
+  {
+   "name": "monolith bad revision and uuid",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "ctx": {
+       "ge": 0
+      },
+      "input": -1,
+      "loc": [
+       "body",
+       "revision"
+      ],
+      "msg": "Input should be greater than or equal to 0",
+      "type": "greater_than_equal"
+     },
+     {
+      "ctx": {
+       "error": "invalid character: found `n` at 0"
+      },
+      "input": "nope",
+      "loc": [
+       "body",
+       "commandId"
+      ],
+      "msg": "Input should be a valid UUID, invalid character: found `n` at 0",
+      "type": "uuid_parsing"
+     }
+    ]
+   }
+  },
+  {
+   "name": "monolith extra field",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "input": "me",
+      "loc": [
+       "body",
+       "actor"
+      ],
+      "msg": "Extra inputs are not permitted",
+      "type": "extra_forbidden"
+     }
+    ]
+   }
+  },
+  {
+   "name": "monolith invalid json",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "ctx": {
+       "error": "Expecting property name enclosed in double quotes"
+      },
+      "input": {},
+      "loc": [
+       "body",
+       1
+      ],
+      "msg": "JSON decode error",
+      "type": "json_invalid"
+     }
+    ]
+   }
+  },
+  {
+   "name": "monolith payload not object",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "input": [],
+      "loc": [
+       "body",
+       "payload"
+      ],
+      "msg": "Input should be a valid dictionary",
+      "type": "dict_type"
+     }
+    ]
+   }
+  },
+  {
+   "name": "document missing file",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "input": null,
+      "loc": [
+       "body",
+       "file"
+      ],
+      "msg": "Field required",
+      "type": "missing"
+     }
+    ]
+   }
+  },
+  {
+   "name": "document missing entity",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "input": null,
+      "loc": [
+       "body",
+       "entity_code"
+      ],
+      "msg": "Field required",
+      "type": "missing"
+     }
+    ]
+   }
+  },
+  {
+   "name": "to-voucher extra field",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "input": "x",
+      "loc": [
+       "body",
+       "entity"
+      ],
+      "msg": "Extra inputs are not permitted",
+      "type": "extra_forbidden"
+     }
+    ]
+   }
+  },
+  {
+   "name": "reject reason wrong type",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "input": 5,
+      "loc": [
+       "body",
+       "reason"
+      ],
+      "msg": "Input should be a valid string",
+      "type": "string_type"
+     }
+    ]
+   }
+  },
+  {
+   "name": "aje missing fields",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "input": {
+       "debit_account_code": "6100"
+      },
+      "loc": [
+       "body",
+       "credit_account_code"
+      ],
+      "msg": "Field required",
+      "type": "missing"
+     },
+     {
+      "input": {
+       "debit_account_code": "6100"
+      },
+      "loc": [
+       "body",
+       "amount"
+      ],
+      "msg": "Field required",
+      "type": "missing"
+     },
+     {
+      "input": {
+       "debit_account_code": "6100"
+      },
+      "loc": [
+       "body",
+       "memo"
+      ],
+      "msg": "Field required",
+      "type": "missing"
+     }
+    ]
+   }
+  },
+  {
+   "name": "review extra field",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "input": "x",
+      "loc": [
+       "body",
+       "reviewer_principal_key"
+      ],
+      "msg": "Extra inputs are not permitted",
+      "type": "extra_forbidden"
+     }
+    ]
+   }
+  },
+  {
+   "name": "lock extra field",
+   "status": 403,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "MFA_REQUIRED: Signing and closing require the upcoming MFA enrollment flow."
+   }
+  },
+  {
+   "name": "voucher not found",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "VOUCHER_NOT_FOUND: 'nope'"
+   }
+  },
+  {
+   "name": "unknown route",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "Not Found"
+   }
+  }
+ ]
+}

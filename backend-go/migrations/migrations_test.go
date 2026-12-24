@@ -26,13 +26,14 @@ const (
 	// schema: 0001..0006 mirror create_all + _ensure_columns exactly.
 	finalVersion = 6
 	// finalGoVersion is the head of the goose set: 0007 adds command_receipts
-	// (BL-28 idempotency receipts) and 0008 adds the six auth tables of
-	// core/auth.py. Both are NEW behaviour relative to the fixture-equality
-	// surface — the parity fixture's generator never imported the auth
-	// module and never wrote receipts — so both tables sit deliberately
-	// outside the comparison and are asserted separately
-	// (assertReceiptsTable, assertAuthTables).
-	finalGoVersion = 8
+	// (BL-28 idempotency receipts), 0008 the six auth tables of core/auth.py,
+	// and 0009 the durable outbox (BL-26/BL-24). All are NEW behaviour
+	// relative to the fixture-equality surface — the parity fixture's
+	// generator never imported the auth module, never wrote receipts and
+	// never persisted an event — so those tables sit deliberately outside the
+	// comparison and are asserted separately (assertReceiptsTable,
+	// assertAuthTables, assertOutboxTables).
+	finalGoVersion = 9
 )
 
 // newBehaviourTables are the migration-set tables with no fixture
@@ -45,6 +46,8 @@ var newBehaviourTables = map[string]bool{
 	"auth_sessions":     true, // 0008
 	"auth_events":       true, // 0008
 	"auth_throttles":    true, // 0008
+	"outbox_events":     true, // 0009 (BL-26)
+	"outbox_deliveries": true, // 0009 (BL-24)
 }
 
 func fixturePath(t *testing.T) string {
@@ -406,6 +409,89 @@ func assertAuthTables(t *testing.T, db *sql.DB) {
 	}
 }
 
+// assertOutboxTables checks the 0009 tables' shape: every column the store
+// and the orchestrator read exists, the identities the adapters' contracts
+// rely on hold under duplicate inserts (event_id PRIMARY KEY, the
+// (event_id, subscription_id) pair EnsureDeliveries' insert-if-absent
+// resolves against), the status vocabulary is enforced, and a payload round
+// trips byte for byte — the reference's payload shapes must cross unchanged
+// (key order included), which is why the column is TEXT and not a
+// normalizing JSON type.
+func assertOutboxTables(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for table, cols := range map[string][]string{
+		"outbox_events": {"event_id", "seq", "event_type", "entity_code", "aggregate_id",
+			"payload_json", "status", "created_at"},
+		"outbox_deliveries": {"delivery_id", "event_id", "subscription_id", "status",
+			"attempts", "next_attempt_at", "last_error", "delivered_at"},
+	} {
+		if !tableExists(t, db, table) {
+			t.Errorf("%s missing after 0009", table)
+			continue
+		}
+		for _, col := range cols {
+			if !columnExists(t, db, table, col) {
+				t.Errorf("%s.%s missing", table, col)
+			}
+		}
+	}
+	// The reference's journal.posted payload: non-sorted keys, a JSON number.
+	payload := `{"posted_by": "cpa-griffin", "entry_hash": "aa67", "block_index": 1, "trial_balance_columns": "period_op"}`
+	seed := `INSERT INTO outbox_events (event_id, seq, event_type, entity_code, aggregate_id,
+		payload_json, status, created_at)
+		VALUES ('ev-1', 1, 'journal.posted', 'AU-OPC-01', 'JV-1', '` + payload + `', 'PENDING',
+		'2026-01-01 00:00:00')`
+	if _, err := db.Exec(seed); err != nil {
+		t.Fatalf("seed outbox event row: %v", err)
+	}
+	dupID := `INSERT INTO outbox_events (event_id, seq, event_type, entity_code, aggregate_id,
+		payload_json, status, created_at)
+		VALUES ('ev-1', 2, 'journal.posted', 'AU-OPC-01', 'JV-1', '{}', 'PENDING',
+		'2026-01-01 00:00:00')`
+	if _, err := db.Exec(dupID); err == nil {
+		t.Error("duplicate outbox_events.event_id accepted; the PRIMARY KEY must survive 0009")
+	}
+	dupSeq := `INSERT INTO outbox_events (event_id, seq, event_type, entity_code, aggregate_id,
+		payload_json, status, created_at)
+		VALUES ('ev-2', 1, 'journal.posted', 'AU-OPC-01', 'JV-1', '{}', 'PENDING',
+		'2026-01-01 00:00:00')`
+	if _, err := db.Exec(dupSeq); err == nil {
+		t.Error("duplicate outbox_events.seq accepted; the insertion counter must be unique")
+	}
+	badStatus := `INSERT INTO outbox_events (event_id, seq, event_type, entity_code, aggregate_id,
+		payload_json, status, created_at)
+		VALUES ('ev-3', 2, 'journal.posted', 'AU-OPC-01', 'JV-1', '{}', 'QUEUED_FOR_STATELESS_POLL',
+		'2026-01-01 00:00:00')`
+	if _, err := db.Exec(badStatus); err == nil {
+		t.Error("an outbox_events status outside PENDING|DISPATCHED|FAILED accepted; the CHECK must survive 0009")
+	}
+	var stored string
+	if err := db.QueryRow(`SELECT payload_json FROM outbox_events WHERE event_id = 'ev-1'`).Scan(&stored); err != nil {
+		t.Fatalf("read payload: %v", err)
+	}
+	if stored != payload {
+		t.Errorf("payload_json round trip altered the payload:\n got %q\nwant %q", stored, payload)
+	}
+	delivery := func(id, event, sub string) string {
+		return `INSERT INTO outbox_deliveries (delivery_id, event_id, subscription_id, status,
+			attempts, next_attempt_at, last_error)
+			VALUES ('` + id + `', '` + event + `', '` + sub + `', 'PENDING', 0,
+			'2026-01-01 00:00:00', '')`
+	}
+	if _, err := db.Exec(delivery("d-1", "ev-1", "sub-1")); err != nil {
+		t.Fatalf("seed outbox delivery row: %v", err)
+	}
+	// The same event for the same subscription twice: the pair
+	// EnsureDeliveries' insert-if-absent relies on.
+	if _, err := db.Exec(delivery("d-2", "ev-1", "sub-1")); err == nil {
+		t.Error("a second delivery for one (event, subscription) accepted; the UNIQUE pair must survive 0009")
+	}
+	// A second subscription for the same event is a legitimate delivery.
+	if _, err := db.Exec(delivery("d-3", "ev-1", "sub-2")); err != nil {
+		t.Errorf("a second subscription's delivery for one event refused: %v", err)
+	}
+}
+
 // seedLegacyRows inserts 0001-shaped rows using the pre-rename vocabulary.
 func seedLegacyRows(t *testing.T, db *sql.DB) {
 	t.Helper()
@@ -508,12 +594,13 @@ func TestFreshMigrationsMatchFixture(t *testing.T) {
 	}
 }
 
-// TestNewBehaviourMigrations: 0007 and 0008 sit on top of the Python-parity
-// surface. A full Up ends at finalGoVersion with the fixture schema intact
-// underneath, the receipts table (the BL-28 NEW behaviour) present and
-// unique-keyed and the six auth tables (P4's credential wall) present with
-// their unique identities; stepping back to finalVersion removes exactly
-// those tables again.
+// TestNewBehaviourMigrations: 0007, 0008 and 0009 sit on top of the
+// Python-parity surface. A full Up ends at finalGoVersion with the fixture
+// schema intact underneath, the receipts table (the BL-28 NEW behaviour)
+// present and unique-keyed, the six auth tables (P4's credential wall)
+// present with their unique identities, and the outbox tables (P5's durable
+// event bus) present with their identities and status vocabulary; stepping
+// back to finalVersion removes exactly those tables again.
 func TestNewBehaviourMigrations(t *testing.T) {
 	ctx := context.Background()
 	db := openSQLite(t, filepath.Join(t.TempDir(), "receipts.db"))
@@ -532,6 +619,7 @@ func TestNewBehaviourMigrations(t *testing.T) {
 	assertFinalSchemaMatchesFixture(t, db)
 	assertReceiptsTable(t, db)
 	assertAuthTables(t, db)
+	assertOutboxTables(t, db)
 
 	if _, err := p.DownTo(ctx, finalVersion); err != nil {
 		t.Fatalf("DownTo(%d): %v", finalVersion, err)
@@ -546,6 +634,7 @@ func TestNewBehaviourMigrations(t *testing.T) {
 	}
 	assertReceiptsTable(t, db)
 	assertAuthTables(t, db)
+	assertOutboxTables(t, db)
 }
 
 // TestLegacyUpgradePath: the P2 gate. A 0001-shaped (pre-rename) database with
@@ -576,10 +665,11 @@ func TestLegacyUpgradePath(t *testing.T) {
 		t.Fatalf("goose at version %d, want %d", version, finalGoVersion)
 	}
 	assertFinalSchemaMatchesFixture(t, db)
-	// The upgraded legacy database also gains the receipts table (0007) and
-	// the auth tables (0008).
+	// The upgraded legacy database also gains the receipts table (0007), the
+	// auth tables (0008) and the outbox tables (0009).
 	assertReceiptsTable(t, db)
 	assertAuthTables(t, db)
+	assertOutboxTables(t, db)
 
 	// The legacy table is gone under its old name.
 	if tableExists(t, db, "etb_accounts") {
@@ -722,9 +812,10 @@ func TestDownAndReUp(t *testing.T) {
 // TestAdoptExistingPythonLedger: a Python-created ledger has no
 // goose_db_version. The documented adoption procedure (README, step 3)
 // stamps the Python history (0001..0006) as applied; Up must then apply
-// exactly 0007 and 0008 — the command_receipts table the Go backend adds
-// for BL-28 and the auth tables P4's credential wall reads — and leave the
-// Python schema otherwise byte-for-byte untouched.
+// exactly 0007, 0008 and 0009 — the command_receipts table the Go backend
+// adds for BL-28, the auth tables P4's credential wall reads and the outbox
+// tables P5's event bus persists to — and leave the Python schema otherwise
+// byte-for-byte untouched.
 func TestAdoptExistingPythonLedger(t *testing.T) {
 	ctx := context.Background()
 	db := openSQLite(t, copyFixture(t))
@@ -760,8 +851,8 @@ func TestAdoptExistingPythonLedger(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Up after stamping: %v", err)
 	}
-	if len(results) != 2 {
-		t.Errorf("adoption applied %d migrations on a stamped-at-%d database, want 2 (0007 command_receipts, 0008 auth tables)", len(results), finalVersion)
+	if len(results) != 3 {
+		t.Errorf("adoption applied %d migrations on a stamped-at-%d database, want 3 (0007 command_receipts, 0008 auth tables, 0009 outbox tables)", len(results), finalVersion)
 	}
 	version, err := p.GetDBVersion(ctx)
 	if err != nil {
@@ -772,12 +863,13 @@ func TestAdoptExistingPythonLedger(t *testing.T) {
 	}
 	assertReceiptsTable(t, db)
 	assertAuthTables(t, db)
+	assertOutboxTables(t, db)
 
 	// canonicalSchema excludes the new-behaviour tables, so this comparison
 	// is the Python surface: adoption must not have touched anything else.
 	after := canonicalSchema(t, db)
 	if strings.Join(after, "\n") != strings.Join(before, "\n") {
-		t.Errorf("adoption changed the ledger schema beyond adding command_receipts")
+		t.Errorf("adoption changed the ledger schema beyond adding the new-behaviour tables")
 	}
 	assertFinalSchemaMatchesFixture(t, db)
 }

@@ -57,6 +57,12 @@ type Row struct {
 // be the full chart including inactive accounts (the reference's
 // get_chart include_inactive=True — an inactive account still accepts the
 // postings already journaled against it).
+// ProjectRows exposes the line projection for store adapters seeding
+// migration vouchers without passing through the posting chain.
+func ProjectRows(j Journal, chart []ledger.Account, periodCode, entryLayer string) ([]Row, error) {
+	return projectRows(j, chart, periodCode, entryLayer)
+}
+
 func projectRows(j Journal, chart []ledger.Account, periodCode, entryLayer string) ([]Row, error) {
 	if !allLayers[entryLayer] {
 		entryLayer = "OPERATIONAL"

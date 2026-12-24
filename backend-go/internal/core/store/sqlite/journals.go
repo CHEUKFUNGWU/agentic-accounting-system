@@ -234,6 +234,36 @@ func (s *Store) LedgerLines(ctx context.Context, q store.LedgerLinesQuery) ([]vo
 func (s *Store) SaveJournal(ctx context.Context, cmd store.SaveJournalCommand) (store.SaveJournalResult, error) {
 	var result store.SaveJournalResult
 	err := withWrite(ctx, s, func(tx *writeTx) error {
+		if cmd.Receipt != nil {
+			ts, err := toTS(cmd.At)
+			if err != nil {
+				return fmt.Errorf("sqlite: journal receipt created_at: %w", err)
+			}
+			key := cmd.Receipt.Key
+			res, err := tx.exec(`INSERT OR IGNORE INTO command_receipts
+				(receipt_key, principal_key, entity_code, payload_hash, command_id, outcome_json, created_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				key.String(), key.PrincipalKey, key.EntityCode, key.PayloadHash,
+				key.PayloadHash, string(cmd.Receipt.Outcome), ts)
+			if err != nil {
+				if receiptsMissing(err) {
+					return store.ErrReceiptsTableMissing
+				}
+				return fmt.Errorf("sqlite: journal receipt put: %w", err)
+			}
+			inserted, err := res.RowsAffected()
+			if err != nil {
+				return fmt.Errorf("sqlite: journal receipt put: %w", err)
+			}
+			if inserted == 0 {
+				var stored string
+				if err := tx.queryRow(`SELECT outcome_json FROM command_receipts WHERE receipt_key = ?`, key.String()).Scan(&stored); err != nil {
+					return fmt.Errorf("sqlite: journal receipt read: %w", err)
+				}
+				result = store.SaveJournalResult{Replayed: true, Outcome: []byte(stored)}
+				return nil
+			}
+		}
 		entry := cmd.Entry
 		journalID, err := journalIDOf(entry)
 		if err != nil {
@@ -269,14 +299,16 @@ func (s *Store) SaveJournal(ctx context.Context, cmd store.SaveJournalCommand) (
 				return err
 			}
 			result = store.SaveJournalResult{Inserted: true, Revision: 0}
-			return nil
+		} else {
+			revision := current.Revision + 1
+			if err := updateJournal(tx, current, doc, plan, revision); err != nil {
+				return err
+			}
+			result = store.SaveJournalResult{Revision: revision}
 		}
-		revision := current.Revision + 1
-		if err := updateJournal(tx, current, doc, plan, revision); err != nil {
-			return err
-		}
-		result = store.SaveJournalResult{Revision: revision}
-		return nil
+		// The outbox enlistment (BL-26): the caller's events are written in
+		// this transaction, so they commit or roll back with the journal.
+		return insertOutboxEventsTx(tx, cmd.Events, cmd.At)
 	})
 	return result, err
 }
@@ -532,6 +564,22 @@ func (s *Store) PostVoucher(ctx context.Context, cmd store.PostVoucherCommand) (
 		// period row the reference's get_period inserts on first use.
 		if err := ensurePeriod(tx, journal.EntityCode, plan.PeriodCode, cmd.PostedAt); err != nil {
 			return err
+		}
+
+		// 7b. The outbox enlistment (BL-26), inside the posting transaction:
+		// the caller's events, then — when PostedEventBy is set — the
+		// journal.posted event the reference published after a seal (the
+		// payload carries the seal). A refused or rolled-back posting leaves
+		// no event behind.
+		if err := insertOutboxEventsTx(tx, cmd.Events, cmd.PostedAt); err != nil {
+			return err
+		}
+		if cmd.PostedEventBy != "" {
+			if err := insertPostedEventTx(tx, journal.JournalID, journal.EntityCode,
+				cmd.PostedEventBy, plan.Result.EntryHash, plan.Result.BlockIndex,
+				plan.Result.Columns, cmd.PostedAt); err != nil {
+				return err
+			}
 		}
 
 		// 8. The committed state back to the caller (the reference's final

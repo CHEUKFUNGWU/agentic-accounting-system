@@ -27,7 +27,7 @@ recorded reason. `shopspring/decimal` may be imported only inside
 
 ```
 cmd/aasd/             composition root (config, wiring, lifespan)
-migrations/           goose SQL migrations, embedded (P2)
+migrations/           goose SQL migrations 0001..0009, embedded (P2)
 fixtures/             golden fixtures + divergences.yaml (expected-divergence registry)
 internal/
   core/money/         exact-decimal value type; Python Decimal parity rules
@@ -41,9 +41,53 @@ internal/
                       aas1. credential wall with argon2 verification, the
                       exposure matrix and per-call audit (P4, delivered)
   api/                REST/SSE adapters (P5)
+  app/                application services composed by the composition root
   orchestrator/       durable outbox + dispatcher (P5)
   fixture/            golden-fixture harness + divergence registry
 ```
+
+## Running and the first sign-in
+
+`go run ./cmd/aasd` serves `/api/v1` and `/mcp/<role>` on `127.0.0.1:8000`
+(`-addr`, `-data-dir`, `-db`, `-database-url`, `-evidence-dir`). A fresh
+install seeds its human principals (`cpa-griffin`, `founder-director-01`)
+without a password, so nobody can sign in until the local operator issues
+the first one:
+
+```sh
+go run ./cmd/aasd auth create-user cpa-griffin -position CPA_ADVISOR
+go run ./cmd/aasd auth reset-password cpa-griffin -reason "forgotten"
+```
+
+This is the Go port of the reference's `backend/app/auth_cli.py` password
+paths. Pass the same store flags as the server. The password is read from
+the terminal with echo off (12–256 characters, asked twice), never from the
+command line; with piped input the first two lines are the password and its
+confirmation. `create-user` refuses an identity that already has a password
+or a different position or kind; `reset-password` revokes every session of
+that person and records a `PASSWORD_RESET` auth event with the reason.
+
+## Migrations
+
+The goose set is one shared history per dialect; `migrations/README.md` is
+the authority (history table, reconciliation decisions, adoption of an
+existing Python ledger).
+
+| Version | Adds | Surface |
+| --- | --- | --- |
+| 0001..0006 | The rename/additive walk to the frozen Python schema | Fixture-equality: the end state must equal `fixtures/chainparity/python_ledger.db` |
+| 0007 | `command_receipts` (BL-28 idempotency receipts) | NEW behaviour, outside the fixture comparison |
+| 0008 | The six auth tables of `core/auth.py` (P4's credential wall) | NEW behaviour, outside the fixture comparison |
+| 0009 | `outbox_events`, `outbox_deliveries` (BL-26 durable outbox; BL-24 failed deliveries) | NEW behaviour, outside the fixture comparison |
+
+0009's tables are written only by the store adapters: an event is enlisted
+inside the command transaction that causes it (`SaveJournalCommand.Events`,
+`PostVoucherCommand.Events` / `PostedEventBy`), so a rolled-back command
+never leaves an event behind. A database that was never migrated to 0009
+fails closed on the first enlisting command with `store.ErrOutboxTablesMissing`.
+Two columns differ from the P5 design sketch on purpose — the payload column
+is verbatim `json` (not `jsonb`) on PostgreSQL, and events carry a `seq`
+insertion counter; both are recorded in `migrations/README.md`, note 6.
 
 ## Golden fixtures
 

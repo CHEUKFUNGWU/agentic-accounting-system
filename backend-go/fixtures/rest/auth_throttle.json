@@ -1,0 +1,221 @@
+{
+ "module": "rest",
+ "case": "auth_throttle",
+ "description": "Login throttle: the fifth failure locks the account and the peer bucket; Retry-After 900.",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "founder-director-01",
+   "position_id": "FOUNDER_DIRECTOR",
+   "display_name": "Founder / Director (human)",
+   "is_human": true
+  }
+ ],
+ "rules": {
+  "voucher_number": false,
+  "reporting_pack": false,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "bad login 1",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "json": {
+    "username": "founder-director-01",
+    "password": "not-the-password"
+   }
+  },
+  {
+   "name": "bad login 2",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "json": {
+    "username": "founder-director-01",
+    "password": "not-the-password"
+   }
+  },
+  {
+   "name": "bad login 3",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "json": {
+    "username": "founder-director-01",
+    "password": "not-the-password"
+   }
+  },
+  {
+   "name": "bad login 4",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "json": {
+    "username": "founder-director-01",
+    "password": "not-the-password"
+   }
+  },
+  {
+   "name": "bad login 5",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "json": {
+    "username": "founder-director-01",
+    "password": "not-the-password"
+   }
+  },
+  {
+   "name": "bad login 6",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "json": {
+    "username": "founder-director-01",
+    "password": "not-the-password"
+   }
+  },
+  {
+   "name": "good login while locked",
+   "actor": "founder-director-01",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "json": {
+    "username": "founder-director-01",
+    "password": "{password}"
+   },
+   "autologin": false
+  },
+  {
+   "name": "other account same peer locked",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "json": {
+    "username": "cpa-griffin",
+    "password": "not-the-password"
+   }
+  },
+  {
+   "name": "validation still runs",
+   "actor": "anonymous",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "json": {
+    "username": "",
+    "password": "x"
+   }
+  }
+ ],
+ "expected": [
+  {
+   "name": "bad login 1",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "Invalid username or password."
+   }
+  },
+  {
+   "name": "bad login 2",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "Invalid username or password."
+   }
+  },
+  {
+   "name": "bad login 3",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "Invalid username or password."
+   }
+  },
+  {
+   "name": "bad login 4",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "Invalid username or password."
+   }
+  },
+  {
+   "name": "bad login 5",
+   "status": 401,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "Invalid username or password."
+   }
+  },
+  {
+   "name": "bad login 6",
+   "status": 429,
+   "headers": {
+    "content-type": "application/json",
+    "retry-after": "900"
+   },
+   "body": {
+    "detail": "Too many login attempts. Please try again later."
+   }
+  },
+  {
+   "name": "good login while locked",
+   "status": 429,
+   "headers": {
+    "content-type": "application/json",
+    "retry-after": "900"
+   },
+   "body": {
+    "detail": "Too many login attempts. Please try again later."
+   }
+  },
+  {
+   "name": "other account same peer locked",
+   "status": 429,
+   "headers": {
+    "content-type": "application/json",
+    "retry-after": "900"
+   },
+   "body": {
+    "detail": "Too many login attempts. Please try again later."
+   }
+  },
+  {
+   "name": "validation still runs",
+   "status": 422,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": [
+     {
+      "ctx": {
+       "min_length": 1
+      },
+      "input": "",
+      "loc": [
+       "body",
+       "username"
+      ],
+      "msg": "String should have at least 1 character",
+      "type": "string_too_short"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,117 @@
+{
+ "module": "rest",
+ "case": "bl30_document_creates_counterparty",
+ "description": "A document upload creates a vendor master record as a side effect of intake.",
+ "finding": "BL-30",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "ap-clerk-01",
+   "position_id": "AP_CLERK",
+   "display_name": "AP Clerk Bot (應付會計)",
+   "is_human": false
+  },
+  {
+   "principal_key": "cpa-griffin",
+   "position_id": "CPA_ADVISOR",
+   "display_name": "Griffin (CPA / External Reviewer)",
+   "is_human": true
+  }
+ ],
+ "rules": {
+  "voucher_number": true,
+  "reporting_pack": false,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "upload names a new vendor",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/documents",
+   "form": {
+    "entity_code": "AU-OPC-01",
+    "doc_type": "bill",
+    "doc_date": "2026-10-12",
+    "counterparty_name": "Acme Cloud Pty Ltd",
+    "amount": "480.00",
+    "currency": "",
+    "note": "October hosting"
+   },
+   "file": {
+    "field": "file",
+    "filename": "supplier-invoice.txt",
+    "content_base64": "SU5WT0lDRSBJTlYtNzAwMwpBY21lIENsb3VkIFB0eSBMdGQKQW1vdW50IGR1ZSBBVUQgNDgwLjAwCkR1ZSAyMDI2LTExLTEyCg==",
+    "content_type": "text/plain"
+   }
+  },
+  {
+   "name": "counterparties after upload",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/entities/AU-OPC-01/counterparties"
+  }
+ ],
+ "expected": [
+  {
+   "name": "upload names a new vendor",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "document": {
+     "amount": "480.0000",
+     "counterparty_id": "AU-OPC-01:acme-cloud-pty-ltd",
+     "counterparty_name": "Acme Cloud Pty Ltd",
+     "created_at": "2026-10-20T12:00:00",
+     "currency": "AUD",
+     "doc_date": "2026-10-12",
+     "doc_type": "BILL",
+     "document_id": "<uuid>",
+     "entity_code": "AU-OPC-01",
+     "filename": "supplier-invoice.txt",
+     "journal_id": null,
+     "mime": "text/plain",
+     "note": "October hosting",
+     "posted_at": null,
+     "sha256": "00b62d9d96d570b84239f98b3b8762bd3192923859fa2cb9a3b371d7c80da2f6",
+     "size": 73,
+     "status": "NEW",
+     "stored_name": "<stored>",
+     "uploaded_by": "ap-clerk-01"
+    }
+   }
+  },
+  {
+   "name": "counterparties after upload",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "counterparties": [
+     {
+      "counterparty_id": "AU-OPC-01:acme-cloud-pty-ltd",
+      "counterparty_type": "VENDOR",
+      "country_code": "",
+      "legal_name": "Acme Cloud Pty Ltd",
+      "tax_id_number": "",
+      "withholding_rule": "NONE"
+     },
+     {
+      "counterparty_id": "AU-OPC-01:owner-director",
+      "counterparty_type": "OWNER_DIRECTOR",
+      "country_code": "",
+      "legal_name": "Owner / Director",
+      "tax_id_number": "",
+      "withholding_rule": "NONE"
+     }
+    ]
+   }
+  }
+ ]
+}

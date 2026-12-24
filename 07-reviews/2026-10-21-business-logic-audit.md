@@ -72,9 +72,9 @@ Every row is an Observed defect unless its qualification says otherwise. An unch
 ### Recovery and technical accounting controls
 
 - [x] **BL-23, high: backups omit source files.** `backend/app/main.py:366`, `backend/app/core/vouchers.py:53`. Database snapshot preserved references but not separately stored attachments. Required: consistent DB-and-evidence backup and restoration verification.
-- [ ] **BL-24, high: failed delivery marked dispatched.** `backend/app/orchestrator/event_bus.py:178–183`. Simulated HTTP 500 became DISPATCHED without retry. Required: response validation and persistent per-subscriber retry state.
+- [x] **BL-24, high: failed delivery marked dispatched.** `backend/app/orchestrator/event_bus.py:178–183`. Simulated HTTP 500 became DISPATCHED without retry. Required: response validation and persistent per-subscriber retry state.
 - [x] **BL-25, medium: concurrent hash-chain fork.** `backend/app/core/posting.py:116–117`, `backend/app/core/repository.py:679–690`. Two approved vouchers received index 1 and the same parent. Required: serialized entity chain allocation, including sealed reversed entries. Hash chains are not external immutability guarantees.
-- [ ] **BL-26, high production gap: no durable transactional outbox.** `backend/app/orchestrator/event_bus.py`. Queue and recent-event history are process-local; a fresh orchestrator has no retained events. Required: durable events committed with the accounting command and replay-safe consumers. This is a confirmed limitation, not breach of an approved feature specification.
+- [x] **BL-26, high production gap: no durable transactional outbox.** `backend/app/orchestrator/event_bus.py`. Queue and recent-event history are process-local; a fresh orchestrator has no retained events. Required: durable events committed with the accounting command and replay-safe consumers. This is a confirmed limitation, not breach of an approved feature specification.
 - [x] **BL-27, medium: monetary precision lost on persistence.** `backend/app/core/monolith.py:33–43,96,183–186`. Accepted `999999999999.9997` became `999999999999.9998` after conversion to float. Required: decimal strings or scaled integers end to end.
 - [x] **BL-28, high production gap: regional ingress lacks idempotency.** Repeated regional expense webhook payload and identical `Idempotency-Key` created different independently postable journals. Required: principal/entity/payload-bound command receipts and business duplicate controls. This capability was deferred, not an approved production guarantee.
 - [x] **BL-29, medium: submitted timestamp cannot round-trip.** `backend/app/core/repository.py:128,379`. Rejecting a submitted voucher returned HTTP 500 and left it pending because an ISO string reached SQLAlchemy DateTime. Required: normalize at persistence boundaries and test transitions.
@@ -212,3 +212,14 @@ Scope notes: BL-06/31's authorization DECISION path completes at P5 (the human R
 First repair transaction integrity, conditional transitions, reversal uniqueness and cutoff checks. Then unify authority, scope, evidence, document claims and command receipts. Repair accounting projections and tax derivation before representing outputs as reliable financial statements or returns. Finally demonstrate durable delivery and restored accounting/evidence/idempotency consistency.
 
 Every confirmed reproduction needs a checked-in regression. Concurrency and failure tests must assert financial effects and persisted state, not merely successful HTTP responses. Accounting owners must approve recognition, tax, and period golden cases; engineering tests alone cannot approve their economic substance.
+
+## REQ-0035 P5: REST/SSE and durable outbox findings absorbed by the Go migration (2026-12-19)
+
+P5 integration evidence: [2026-12-19-req-0035-p5-phase-evidence.md](2026-12-19-req-0035-p5-phase-evidence.md). The P1–P4 domain/store/wall fixes are also enforced at the REST entrances (BL-08, 09, 10, 11, 14, 20, 21, 27, 28, 30, 32, 33, 34, 35, 36) and registered as bounded expected divergences where the reference recording carries the defect.
+
+| Finding | Go fix (package) | Regression test | Commit |
+| --- | --- | --- | --- |
+| BL-24 | failed webhook deliveries require HTTP 2xx; failures stay PENDING with attempts/next-attempt time and are retried by the durable dispatcher (orchestrator + store deliveries) | `TestBL24FailedDeliveryStaysPendingAndRetries` | 8062bc1, ee336aa |
+| BL-26 | events are enlisted in the accounting command transaction (SaveJournal/PostVoucher), persisted in `outbox_events`, and survive process restart | `TestBL26OutboxSurvivesRestart` | 8062bc1 |
+| BL-28 (P5 ingress callers) | principal/entity/payload receipts gate both legacy ingress proposals and REST voucher creation; same-key replay returns the first outcome and writes nothing | `TestBL28IngressReplayIsIdempotent`, `P5JournalReceipt` (SQLite + PostgreSQL suites) | 8062bc1, ee336aa |
+| BL-31 (REST decision path) | human-only review/approve/void/reject on monolith bills and journal review; non-solo creator self-approval refused; solo self-approval flagged | `TestAgentsCannotApproveBillsREST` | ee336aa |

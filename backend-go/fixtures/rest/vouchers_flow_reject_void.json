@@ -1,0 +1,894 @@
+{
+ "module": "rest",
+ "case": "vouchers_flow_reject_void",
+ "description": "Rejection with a mandatory reason, edit-back-to-draft, and void by the maker.",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "ap-clerk-01",
+   "position_id": "AP_CLERK",
+   "display_name": "AP Clerk Bot (應付會計)",
+   "is_human": false
+  },
+  {
+   "principal_key": "cpa-griffin",
+   "position_id": "CPA_ADVISOR",
+   "display_name": "Griffin (CPA / External Reviewer)",
+   "is_human": true
+  }
+ ],
+ "rules": {
+  "voucher_number": true,
+  "reporting_pack": false,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "v create draft",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers",
+   "json": {
+    "entity_code": "AU-OPC-01",
+    "period": "2026-10",
+    "accounting_date": "2026-10-18",
+    "memo": "Office fit-out charged to prepayments",
+    "lines": [
+     {
+      "account_code": "6100",
+      "debit": "200.0000",
+      "credit": "0.0000",
+      "memo": "SaaS subscription consumed"
+     },
+     {
+      "account_code": "1420",
+      "debit": "0.0000",
+      "credit": "200.0000"
+     }
+    ]
+   },
+   "capture": {
+    "jid": "voucher.journal_id"
+   }
+  },
+  {
+   "name": "v attach receipt",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/attachments",
+   "file": {
+    "field": "file",
+    "filename": "receipt.txt",
+    "content_base64": "UkVDRUlQVCBBVS1PUEMtMDEKU2FhUyBzdWJzY3JpcHRpb24gaW52b2ljZSBJTlYtNzAwMgpBbW91bnQgQVVEIDIwMC4wMApUaGFuayB5b3UuCg==",
+    "content_type": "text/plain"
+   }
+  },
+  {
+   "name": "v submit",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/submit",
+   "json": {}
+  },
+  {
+   "name": "reject without reason",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/reject",
+   "json": {}
+  },
+  {
+   "name": "reject",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/reject",
+   "json": {
+    "reason": "Not a prepayment; use 6100 only"
+   }
+  },
+  {
+   "name": "voucher rejected",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/vouchers/{jid}"
+  },
+  {
+   "name": "review rejected again",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/journals/{jid}/review",
+   "json": {
+    "action": "REJECT",
+    "rejection_reason": "again"
+   }
+  },
+  {
+   "name": "approve rejected",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/approve",
+   "json": {}
+  },
+  {
+   "name": "edit rejected back to draft",
+   "actor": "ap-clerk-01",
+   "method": "PUT",
+   "path": "/api/v1/vouchers/{jid}",
+   "json": {
+    "memo": "Office fit-out expensed"
+   }
+  },
+  {
+   "name": "void without reason",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/void",
+   "json": {}
+  },
+  {
+   "name": "void",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/void",
+   "json": {
+    "reason": "Entered twice"
+   }
+  },
+  {
+   "name": "void again",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/void",
+   "json": {
+    "reason": "again"
+   }
+  },
+  {
+   "name": "voucher void",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/vouchers/{jid}"
+  },
+  {
+   "name": "submit void",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/submit",
+   "json": {}
+  },
+  {
+   "name": "vouchers list with void",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/vouchers?entity_code=AU-OPC-01"
+  }
+ ],
+ "expected": [
+  {
+   "name": "v create draft",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-18",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 0,
+     "block_index": null,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Office fit-out charged to prepayments",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 0,
+     "source_module": "GL_MANUAL",
+     "status": "DRAFT",
+     "submitted_at": null,
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "v attach receipt",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "attachment": {
+     "kind": "voucher_attachment",
+     "mime": "text/plain",
+     "name": "receipt.txt",
+     "sha256": "19f0d5e5894bdd7c9d2c794329d36ad4683d12c59e49e338d77dd76cf323af61",
+     "size": 82,
+     "stored_name": "<stored>",
+     "uploaded_at": "2026-10-20T12:00:00+00:00",
+     "uploaded_by": "ap-clerk-01"
+    },
+    "attachment_count": 1,
+    "status": "SUCCESS"
+   }
+  },
+  {
+   "name": "v submit",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-18",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 1,
+     "block_index": 0,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [
+      {
+       "kind": "voucher_attachment",
+       "mime": "text/plain",
+       "name": "receipt.txt",
+       "sha256": "19f0d5e5894bdd7c9d2c794329d36ad4683d12c59e49e338d77dd76cf323af61",
+       "size": 82,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Office fit-out charged to prepayments",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 2,
+     "source_module": "GL_MANUAL",
+     "status": "PENDING_CHECKER",
+     "submitted_at": "2026-10-20T12:00:00Z",
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "reject without reason",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "REJECT_REASON_REQUIRED: 駁回必須填寫理由。"
+   }
+  },
+  {
+   "name": "reject",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-18",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "REJECTED: Not a prepayment; use 6100 only",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 1,
+     "block_index": 0,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [
+      {
+       "kind": "voucher_attachment",
+       "mime": "text/plain",
+       "name": "receipt.txt",
+       "sha256": "19f0d5e5894bdd7c9d2c794329d36ad4683d12c59e49e338d77dd76cf323af61",
+       "size": 82,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Office fit-out charged to prepayments",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": "Not a prepayment; use 6100 only",
+     "reversal_of_journal_id": null,
+     "revision": 3,
+     "source_module": "GL_MANUAL",
+     "status": "REJECTED",
+     "submitted_at": "2026-10-20T12:00:00",
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "voucher rejected",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "voucher": {
+     "accounting_date": "2026-10-18",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "REJECTED: Not a prepayment; use 6100 only",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 1,
+     "block_index": 0,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [
+      {
+       "kind": "voucher_attachment",
+       "mime": "text/plain",
+       "name": "receipt.txt",
+       "sha256": "19f0d5e5894bdd7c9d2c794329d36ad4683d12c59e49e338d77dd76cf323af61",
+       "size": 82,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Office fit-out charged to prepayments",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": "Not a prepayment; use 6100 only",
+     "reversal_of_journal_id": null,
+     "revision": 3,
+     "source_module": "GL_MANUAL",
+     "status": "REJECTED",
+     "submitted_at": "2026-10-20T12:00:00",
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "review rejected again",
+   "status": 409,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "CANNOT_REVIEW_FINALIZED_JOURNAL: Journal '<uuid>' is already in status 'REJECTED'. Cannot review multiple times."
+   }
+  },
+  {
+   "name": "approve rejected",
+   "status": 409,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "CANNOT_REVIEW_FINALIZED_JOURNAL: Journal '<uuid>' is already in status 'REJECTED'. Cannot review multiple times."
+   }
+  },
+  {
+   "name": "edit rejected back to draft",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-18",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "REJECTED: Not a prepayment; use 6100 only",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 1,
+     "block_index": 0,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [
+      {
+       "kind": "voucher_attachment",
+       "mime": "text/plain",
+       "name": "receipt.txt",
+       "sha256": "19f0d5e5894bdd7c9d2c794329d36ad4683d12c59e49e338d77dd76cf323af61",
+       "size": 82,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Office fit-out expensed",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 4,
+     "source_module": "GL_MANUAL",
+     "status": "DRAFT",
+     "submitted_at": "2026-10-20T12:00:00",
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "void without reason",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "REASON_REQUIRED: 作廢必須填寫理由。"
+   }
+  },
+  {
+   "name": "void",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-18",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "REJECTED: Not a prepayment; use 6100 only",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 1,
+     "block_index": 0,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [
+      {
+       "kind": "voucher_attachment",
+       "mime": "text/plain",
+       "name": "receipt.txt",
+       "sha256": "19f0d5e5894bdd7c9d2c794329d36ad4683d12c59e49e338d77dd76cf323af61",
+       "size": 82,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Office fit-out expensed",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": "作廢：Entered twice",
+     "reversal_of_journal_id": null,
+     "revision": 5,
+     "source_module": "GL_MANUAL",
+     "status": "VOID",
+     "submitted_at": "2026-10-20T12:00:00",
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "void again",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "CANNOT_VOID: 只有草稿或已駁回的憑證可以作廢（目前 VOID）。已過賬的憑證只能沖銷。"
+   }
+  },
+  {
+   "name": "voucher void",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "voucher": {
+     "accounting_date": "2026-10-18",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "REJECTED: Not a prepayment; use 6100 only",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 1,
+     "block_index": 0,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [
+      {
+       "kind": "voucher_attachment",
+       "mime": "text/plain",
+       "name": "receipt.txt",
+       "sha256": "19f0d5e5894bdd7c9d2c794329d36ad4683d12c59e49e338d77dd76cf323af61",
+       "size": 82,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "line_number": 1,
+       "memo": "SaaS subscription consumed",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Office fit-out expensed",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": "作廢：Entered twice",
+     "reversal_of_journal_id": null,
+     "revision": 5,
+     "source_module": "GL_MANUAL",
+     "status": "VOID",
+     "submitted_at": "2026-10-20T12:00:00",
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "submit void",
+   "status": 400,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "INVALID_STATE: 憑證 <voucher-no> 目前狀態為 VOID，不可提交。"
+   }
+  },
+  {
+   "name": "vouchers list with void",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "counts": {
+     "POSTED": 3,
+     "VOID": 1
+    },
+    "vouchers": [
+     {
+      "accounting_date": "2026-09-30",
+      "ai_confidence_score": "1.0000",
+      "ai_reasoning_summary": "遷移：非業務分錄，無複核人。",
+      "approved_by_principal_key": "system-migration",
+      "attachment_count": 0,
+      "block_index": 0,
+      "created_by_principal_key": "system-migration",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": null,
+      "journal_id": "MIGRATION-AU-OPC-01-OPENING",
+      "line_count": 9,
+      "memo": "系統遷移憑證：由舊試算表種子產生（期初餘額）",
+      "period": "2026-09",
+      "posted_at": null,
+      "prev_entry_hash": null,
+      "reject_reason": null,
+      "reversal_of_journal_id": null,
+      "revision": 0,
+      "source_module": "MIGRATION",
+      "status": "POSTED",
+      "submitted_at": null,
+      "total_credit": "143000.0000",
+      "total_debit": "143000.0000",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "accounting_date": "2026-10-15",
+      "ai_confidence_score": "1.0000",
+      "ai_reasoning_summary": "遷移：非業務分錄，無複核人。",
+      "approved_by_principal_key": "system-migration",
+      "attachment_count": 0,
+      "block_index": 0,
+      "created_by_principal_key": "system-migration",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": null,
+      "journal_id": "MIGRATION-AU-OPC-01-OPERATIONAL",
+      "line_count": 12,
+      "memo": "系統遷移憑證：由舊試算表種子產生（本期發生額）",
+      "period": "2026-10",
+      "posted_at": null,
+      "prev_entry_hash": null,
+      "reject_reason": null,
+      "reversal_of_journal_id": null,
+      "revision": 0,
+      "source_module": "MIGRATION",
+      "status": "POSTED",
+      "submitted_at": null,
+      "total_credit": "429500.0000",
+      "total_debit": "429500.0000",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "accounting_date": "2026-10-18",
+      "ai_confidence_score": "1.0000",
+      "ai_reasoning_summary": "REJECTED: Not a prepayment; use 6100 only",
+      "approved_by_principal_key": null,
+      "attachment_count": 1,
+      "block_index": 0,
+      "created_by_principal_key": "ap-clerk-01",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": null,
+      "journal_id": "<uuid>",
+      "line_count": 2,
+      "memo": "Office fit-out expensed",
+      "period": "2026-10",
+      "posted_at": null,
+      "prev_entry_hash": null,
+      "reject_reason": "作廢：Entered twice",
+      "reversal_of_journal_id": null,
+      "revision": 5,
+      "source_module": "GL_MANUAL",
+      "status": "VOID",
+      "submitted_at": "2026-10-20T12:00:00",
+      "total_credit": "200.0000",
+      "total_debit": "200.0000",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "accounting_date": "2026-10-28",
+      "ai_confidence_score": "1.0000",
+      "ai_reasoning_summary": "遷移：非業務分錄，無複核人。",
+      "approved_by_principal_key": "system-migration",
+      "attachment_count": 0,
+      "block_index": 0,
+      "created_by_principal_key": "system-migration",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": null,
+      "journal_id": "MIGRATION-AU-OPC-01-AJE_MONTH_END",
+      "line_count": 7,
+      "memo": "系統遷移憑證：由舊試算表種子產生（期末調整分錄）",
+      "period": "2026-10",
+      "posted_at": null,
+      "prev_entry_hash": null,
+      "reject_reason": null,
+      "reversal_of_journal_id": null,
+      "revision": 0,
+      "source_module": "MIGRATION",
+      "status": "POSTED",
+      "submitted_at": null,
+      "total_credit": "18200.0000",
+      "total_debit": "18200.0000",
+      "voucher_no": "<voucher-no>"
+     }
+    ]
+   }
+  }
+ ]
+}

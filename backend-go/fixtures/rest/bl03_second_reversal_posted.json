@@ -1,0 +1,1161 @@
+{
+ "module": "rest",
+ "case": "bl03_second_reversal_posted",
+ "description": "Two reversal drafts may exist; only one can post.",
+ "finding": "BL-03",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "ap-clerk-01",
+   "position_id": "AP_CLERK",
+   "display_name": "AP Clerk Bot (應付會計)",
+   "is_human": false
+  },
+  {
+   "principal_key": "cpa-griffin",
+   "position_id": "CPA_ADVISOR",
+   "display_name": "Griffin (CPA / External Reviewer)",
+   "is_human": true
+  }
+ ],
+ "rules": {
+  "voucher_number": true,
+  "reporting_pack": false,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "v upload",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/documents",
+   "form": {
+    "entity_code": "AU-OPC-01",
+    "doc_type": "bill",
+    "doc_date": "2026-10-12",
+    "counterparty_name": "",
+    "amount": "200.00",
+    "currency": "",
+    "note": "October hosting"
+   },
+   "file": {
+    "field": "file",
+    "filename": "supplier-invoice.txt",
+    "content_base64": "SU5WT0lDRSBJTlYtNzEwMQpBY21lIENsb3VkIFB0eSBMdGQKQW1vdW50IGR1ZSBBVUQgMjAwLjAwCg==",
+    "content_type": "text/plain"
+   },
+   "capture": {
+    "doc_v": "document.document_id"
+   }
+  },
+  {
+   "name": "v to-voucher",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/documents/{doc_v}/to-voucher",
+   "json": {
+    "debit_account_code": "6100",
+    "credit_account_code": "1420",
+    "memo": "Original to reverse"
+   },
+   "capture": {
+    "jid": "journal_id"
+   }
+  },
+  {
+   "name": "v submit",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/submit",
+   "json": {}
+  },
+  {
+   "name": "v approve",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/approve",
+   "json": {}
+  },
+  {
+   "name": "r first reversal",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/reverse",
+   "json": {
+    "reason": "first"
+   },
+   "capture": {
+    "r1": "voucher.journal_id"
+   }
+  },
+  {
+   "name": "r second reversal",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{jid}/reverse",
+   "json": {
+    "reason": "second"
+   },
+   "capture": {
+    "r2": "voucher.journal_id"
+   }
+  },
+  {
+   "name": "r submit first",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{r1}/submit",
+   "json": {}
+  },
+  {
+   "name": "r submit second",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{r2}/submit",
+   "json": {}
+  },
+  {
+   "name": "r approve first",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{r1}/approve",
+   "json": {}
+  },
+  {
+   "name": "r approve second",
+   "actor": "cpa-griffin",
+   "method": "POST",
+   "path": "/api/v1/vouchers/{r2}/approve",
+   "json": {}
+  },
+  {
+   "name": "r account ledger",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/ledger/accounts/6100?entity_code=AU-OPC-01"
+  },
+  {
+   "name": "r trial-balance",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/ledger/trial-balance?entity_code=AU-OPC-01"
+  }
+ ],
+ "expected": [
+  {
+   "name": "v upload",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "document": {
+     "amount": "200.0000",
+     "counterparty_id": null,
+     "counterparty_name": "",
+     "created_at": "2026-10-20T12:00:00",
+     "currency": "AUD",
+     "doc_date": "2026-10-12",
+     "doc_type": "BILL",
+     "document_id": "<uuid>",
+     "entity_code": "AU-OPC-01",
+     "filename": "supplier-invoice.txt",
+     "journal_id": null,
+     "mime": "text/plain",
+     "note": "October hosting",
+     "posted_at": null,
+     "sha256": "488792b2c0940870200c3a295c06bad0bfafd61e605e9af876358400726d2136",
+     "size": 58,
+     "status": "NEW",
+     "stored_name": "<stored>",
+     "uploaded_by": "ap-clerk-01"
+    }
+   }
+  },
+  {
+   "name": "v to-voucher",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "journal_id": "<uuid>",
+    "status": "DRAFT",
+    "voucher_no": "<voucher-no>"
+   }
+  },
+  {
+   "name": "v submit",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-12",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 1,
+     "block_index": 0,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [
+      {
+       "kind": "voucher_attachment",
+       "mime": "text/plain",
+       "name": "supplier-invoice.txt",
+       "sha256": "488792b2c0940870200c3a295c06bad0bfafd61e605e9af876358400726d2136",
+       "size": 58,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "line_number": 1,
+       "memo": "Original to reverse",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "Original to reverse",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Original to reverse",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 1,
+     "source_module": "GL_MANUAL",
+     "status": "PENDING_CHECKER",
+     "submitted_at": "2026-10-20T12:00:00Z",
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "v approve",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "entry_status": "POSTED",
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-12",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": "Griffin (CPA / External Reviewer)",
+     "approved_by_principal_key": "cpa-griffin",
+     "attachment_count": 1,
+     "block_index": 1,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": "<hash>",
+     "evidence_uris": [
+      {
+       "kind": "voucher_attachment",
+       "mime": "text/plain",
+       "name": "supplier-invoice.txt",
+       "sha256": "488792b2c0940870200c3a295c06bad0bfafd61e605e9af876358400726d2136",
+       "size": 58,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "line_number": 1,
+       "memo": "Original to reverse",
+       "tax_code": ""
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "line_number": 2,
+       "memo": "Original to reverse",
+       "tax_code": ""
+      }
+     ],
+     "memo": "Original to reverse",
+     "period": "2026-10",
+     "posted_at": "2026-10-20T12:00:00",
+     "prev_entry_hash": "<hash>",
+     "reject_reason": null,
+     "reversal_of_journal_id": null,
+     "revision": 2,
+     "source_module": "GL_MANUAL",
+     "status": "POSTED",
+     "submitted_at": "2026-10-20T12:00:00",
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "r first reversal",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-20",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 1,
+     "block_index": null,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [
+      {
+       "kind": "reversal_of",
+       "mime": "application/vnd.agentic-accounting.voucher",
+       "name": "<voucher-no>.voucher",
+       "sha256": "<hash>",
+       "size": 0,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "exchange_rate": "1.00000000",
+       "func_credit": "200.0000",
+       "func_debit": "0.0000",
+       "func_tax_amount": "0.0000",
+       "line_number": 1,
+       "memo": "沖銷 <voucher-no>：Original to reverse",
+       "statement_ref": "PL-40",
+       "tax_code": "",
+       "tax_code_id": null,
+       "tx_currency": "AUD"
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "exchange_rate": "1.00000000",
+       "func_credit": "0.0000",
+       "func_debit": "200.0000",
+       "func_tax_amount": "0.0000",
+       "line_number": 2,
+       "memo": "沖銷 <voucher-no>：Original to reverse",
+       "statement_ref": "PREPAY",
+       "tax_code": "",
+       "tax_code_id": null,
+       "tx_currency": "AUD"
+      }
+     ],
+     "memo": "沖銷憑證 <voucher-no>",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": "<uuid>",
+     "revision": 0,
+     "source_module": "REVERSAL",
+     "status": "DRAFT",
+     "submitted_at": null,
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "r second reversal",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-20",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 1,
+     "block_index": null,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [
+      {
+       "kind": "reversal_of",
+       "mime": "application/vnd.agentic-accounting.voucher",
+       "name": "<voucher-no>.voucher",
+       "sha256": "<hash>",
+       "size": 0,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "exchange_rate": "1.00000000",
+       "func_credit": "200.0000",
+       "func_debit": "0.0000",
+       "func_tax_amount": "0.0000",
+       "line_number": 1,
+       "memo": "沖銷 <voucher-no>：Original to reverse",
+       "statement_ref": "PL-40",
+       "tax_code": "",
+       "tax_code_id": null,
+       "tx_currency": "AUD"
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "exchange_rate": "1.00000000",
+       "func_credit": "0.0000",
+       "func_debit": "200.0000",
+       "func_tax_amount": "0.0000",
+       "line_number": 2,
+       "memo": "沖銷 <voucher-no>：Original to reverse",
+       "statement_ref": "PREPAY",
+       "tax_code": "",
+       "tax_code_id": null,
+       "tx_currency": "AUD"
+      }
+     ],
+     "memo": "沖銷憑證 <voucher-no>",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": "<uuid>",
+     "revision": 0,
+     "source_module": "REVERSAL",
+     "status": "DRAFT",
+     "submitted_at": null,
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "r submit first",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-20",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 1,
+     "block_index": 0,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [
+      {
+       "kind": "reversal_of",
+       "mime": "application/vnd.agentic-accounting.voucher",
+       "name": "<voucher-no>.voucher",
+       "sha256": "<hash>",
+       "size": 0,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "exchange_rate": "1.00000000",
+       "func_credit": "200.0000",
+       "func_debit": "0.0000",
+       "func_tax_amount": "0.0000",
+       "line_number": 1,
+       "memo": "沖銷 <voucher-no>：Original to reverse",
+       "statement_ref": "PL-40",
+       "tax_code": "",
+       "tax_code_id": null,
+       "tx_currency": "AUD"
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "exchange_rate": "1.00000000",
+       "func_credit": "0.0000",
+       "func_debit": "200.0000",
+       "func_tax_amount": "0.0000",
+       "line_number": 2,
+       "memo": "沖銷 <voucher-no>：Original to reverse",
+       "statement_ref": "PREPAY",
+       "tax_code": "",
+       "tax_code_id": null,
+       "tx_currency": "AUD"
+      }
+     ],
+     "memo": "沖銷憑證 <voucher-no>",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": "<uuid>",
+     "revision": 1,
+     "source_module": "REVERSAL",
+     "status": "PENDING_CHECKER",
+     "submitted_at": "2026-10-20T12:00:00Z",
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "r submit second",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-20",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": null,
+     "approved_by_principal_key": null,
+     "attachment_count": 1,
+     "block_index": 0,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": null,
+     "evidence_uris": [
+      {
+       "kind": "reversal_of",
+       "mime": "application/vnd.agentic-accounting.voucher",
+       "name": "<voucher-no>.voucher",
+       "sha256": "<hash>",
+       "size": 0,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "exchange_rate": "1.00000000",
+       "func_credit": "200.0000",
+       "func_debit": "0.0000",
+       "func_tax_amount": "0.0000",
+       "line_number": 1,
+       "memo": "沖銷 <voucher-no>：Original to reverse",
+       "statement_ref": "PL-40",
+       "tax_code": "",
+       "tax_code_id": null,
+       "tx_currency": "AUD"
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "exchange_rate": "1.00000000",
+       "func_credit": "0.0000",
+       "func_debit": "200.0000",
+       "func_tax_amount": "0.0000",
+       "line_number": 2,
+       "memo": "沖銷 <voucher-no>：Original to reverse",
+       "statement_ref": "PREPAY",
+       "tax_code": "",
+       "tax_code_id": null,
+       "tx_currency": "AUD"
+      }
+     ],
+     "memo": "沖銷憑證 <voucher-no>",
+     "period": "2026-10",
+     "posted_at": null,
+     "prev_entry_hash": null,
+     "reject_reason": null,
+     "reversal_of_journal_id": "<uuid>",
+     "revision": 1,
+     "source_module": "REVERSAL",
+     "status": "PENDING_CHECKER",
+     "submitted_at": "2026-10-20T12:00:00Z",
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "r approve first",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "entry_status": "POSTED",
+    "status": "SUCCESS",
+    "voucher": {
+     "accounting_date": "2026-10-20",
+     "ai_confidence_score": "1.0000",
+     "ai_reasoning_summary": "",
+     "approved_by_agent_name": "Griffin (CPA / External Reviewer)",
+     "approved_by_principal_key": "cpa-griffin",
+     "attachment_count": 1,
+     "block_index": 2,
+     "created_by_agent_name": "AP Clerk Bot (應付會計)",
+     "created_by_principal_key": "ap-clerk-01",
+     "currency": "AUD",
+     "entity_code": "AU-OPC-01",
+     "entry_hash": "<hash>",
+     "evidence_uris": [
+      {
+       "kind": "reversal_of",
+       "mime": "application/vnd.agentic-accounting.voucher",
+       "name": "<voucher-no>.voucher",
+       "sha256": "<hash>",
+       "size": 0,
+       "stored_name": "<stored>",
+       "uploaded_at": "2026-10-20T12:00:00+00:00",
+       "uploaded_by": "ap-clerk-01"
+      }
+     ],
+     "journal_id": "<uuid>",
+     "line_count": 2,
+     "lines": [
+      {
+       "account_code": "6100",
+       "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "200.0000",
+       "debit": "0.0000",
+       "exchange_rate": "1.00000000",
+       "func_credit": "200.0000",
+       "func_debit": "0.0000",
+       "func_tax_amount": "0.0000",
+       "line_number": 1,
+       "memo": "沖銷 <voucher-no>：Original to reverse",
+       "statement_ref": "PL-40",
+       "tax_code": "",
+       "tax_code_id": null,
+       "tx_currency": "AUD"
+      },
+      {
+       "account_code": "1420",
+       "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+       "business_use_pct": "1.0000",
+       "counterparty": "",
+       "counterparty_id": null,
+       "credit": "0.0000",
+       "debit": "200.0000",
+       "exchange_rate": "1.00000000",
+       "func_credit": "0.0000",
+       "func_debit": "200.0000",
+       "func_tax_amount": "0.0000",
+       "line_number": 2,
+       "memo": "沖銷 <voucher-no>：Original to reverse",
+       "statement_ref": "PREPAY",
+       "tax_code": "",
+       "tax_code_id": null,
+       "tx_currency": "AUD"
+      }
+     ],
+     "memo": "沖銷憑證 <voucher-no>",
+     "period": "2026-10",
+     "posted_at": "2026-10-20T12:00:00",
+     "prev_entry_hash": "<hash>",
+     "reject_reason": null,
+     "reversal_of_journal_id": "<uuid>",
+     "revision": 2,
+     "source_module": "REVERSAL",
+     "status": "POSTED",
+     "submitted_at": "2026-10-20T12:00:00",
+     "total_credit": "200.0000",
+     "total_debit": "200.0000",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "r approve second",
+   "status": 409,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "detail": "REVERSAL_CONFLICT: original must still be POSTED and not already reversed."
+   }
+  },
+  {
+   "name": "r account ledger",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "account": {
+     "account_code": "6100",
+     "account_id": "AU-OPC-01:6100",
+     "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+     "account_type": "EXPENSE",
+     "allow_manual_je": true,
+     "cash_flow_activity": "OPERATING_WC",
+     "fs_category": "OPEX",
+     "is_active": true,
+     "is_control_account": false,
+     "normal_balance": "DEBIT",
+     "parent_account_id": null,
+     "statement_ref": "PL-40",
+     "tax_code_default": null
+    },
+    "closing_balance": "32500.0000",
+    "closing_side": "DEBIT",
+    "debit_nature": true,
+    "display_balance": "32500.0000",
+    "movements": [
+     {
+      "balance": "200.0000",
+      "balance_side": "DEBIT",
+      "counterparty": "",
+      "credit": "0.0000",
+      "date": "2026-10-12",
+      "debit": "200.0000",
+      "entry_layer": "OPERATIONAL",
+      "journal_id": "<uuid>",
+      "memo": "Original to reverse",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "balance": "27700.0000",
+      "balance_side": "DEBIT",
+      "counterparty": "",
+      "credit": "0.0000",
+      "date": "2026-10-15",
+      "debit": "27500.0000",
+      "entry_layer": "OPERATIONAL",
+      "journal_id": "MIGRATION-AU-OPC-01-OPERATIONAL",
+      "memo": "系統遷移：本期發生額",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "balance": "27500.0000",
+      "balance_side": "DEBIT",
+      "counterparty": "",
+      "credit": "200.0000",
+      "date": "2026-10-20",
+      "debit": "0.0000",
+      "entry_layer": "OPERATIONAL",
+      "journal_id": "<uuid>",
+      "memo": "沖銷 <voucher-no>：Original to reverse",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "balance": "32500.0000",
+      "balance_side": "DEBIT",
+      "counterparty": "",
+      "credit": "0.0000",
+      "date": "2026-10-28",
+      "debit": "5000.0000",
+      "entry_layer": "AJE_MONTH_END",
+      "journal_id": "MIGRATION-AU-OPC-01-AJE_MONTH_END",
+      "memo": "系統遷移：期末調整分錄",
+      "voucher_no": "<voucher-no>"
+     }
+    ],
+    "opening_balance": "0.0000",
+    "opening_side": "DEBIT",
+    "period": "2026-10",
+    "total_credit": "200.0000",
+    "total_debit": "32700.0000"
+   }
+  },
+  {
+   "name": "r trial-balance",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "entity_code": "AU-OPC-01",
+    "period": "2026-10",
+    "proof": {
+     "ledger_balanced": true,
+     "ledger_credit": "591100.0000",
+     "ledger_debit": "591100.0000",
+     "ledger_difference": "0.0000",
+     "period_balanced": true,
+     "period_credit": "448100.0000",
+     "period_debit": "448100.0000",
+     "period_difference": "0.0000"
+    },
+    "rows": [
+     {
+      "account_code": "1110",
+      "account_name": "Cash at Bank - Operating Account (銀行存款)",
+      "account_type": "ASSET",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "162500.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "162500.0000",
+      "fs_category": "CASH",
+      "normal_balance": "DEBIT",
+      "opening": "85000.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "64500.0000",
+      "period_debit": "142000.0000",
+      "statement_ref": "CASH"
+     },
+     {
+      "account_code": "1210",
+      "account_name": "Accounts Receivable Control (應收賬款)",
+      "account_type": "ASSET",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "41000.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "41000.0000",
+      "fs_category": "AR",
+      "normal_balance": "DEBIT",
+      "opening": "18000.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "142000.0000",
+      "period_debit": "165000.0000",
+      "statement_ref": "AR"
+     },
+     {
+      "account_code": "1420",
+      "account_name": "Prepayments & Input VAT/GST Recoverable (預付費用及進項稅額)",
+      "account_type": "ASSET",
+      "adjustment_credit": "1500.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "9000.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "9000.0000",
+      "fs_category": "PREPAY_TAX",
+      "normal_balance": "DEBIT",
+      "opening": "4000.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "200.0000",
+      "period_debit": "6700.0000",
+      "statement_ref": "PREPAY"
+     },
+     {
+      "account_code": "1610",
+      "account_name": "Computer & AI Server Equipment - Cost (固定資產原值)",
+      "account_type": "ASSET",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "48000.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "48000.0000",
+      "fs_category": "FIXED_ASSET",
+      "normal_balance": "DEBIT",
+      "opening": "36000.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
+      "period_debit": "12000.0000",
+      "statement_ref": "FA"
+     },
+     {
+      "account_code": "1650",
+      "account_name": "Accumulated Depreciation (累計折舊)",
+      "account_type": "ASSET",
+      "adjustment_credit": "2000.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "-8000.0000",
+      "closing_side": "CREDIT",
+      "display_balance": "8000.0000",
+      "fs_category": "CONTRA_ASSET",
+      "normal_balance": "CREDIT",
+      "opening": "-6000.0000",
+      "opening_side": "CREDIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "FA"
+     },
+     {
+      "account_code": "2110",
+      "account_name": "Accounts Payable & Accrued Expenses (應付賬款及應計費用)",
+      "account_type": "LIABILITY",
+      "adjustment_credit": "3500.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "-21000.0000",
+      "closing_side": "CREDIT",
+      "display_balance": "21000.0000",
+      "fs_category": "AP_ACCRUAL",
+      "normal_balance": "CREDIT",
+      "opening": "-12000.0000",
+      "opening_side": "CREDIT",
+      "period_credit": "58000.0000",
+      "period_debit": "52500.0000",
+      "statement_ref": "AP"
+     },
+     {
+      "account_code": "2190",
+      "account_name": "Director's Loan / Owner's Current Account (股東/董事往來 / 業主往來)",
+      "account_type": "LIABILITY",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "-15000.0000",
+      "closing_side": "CREDIT",
+      "display_balance": "15000.0000",
+      "fs_category": "DIRECTOR_LOAN",
+      "normal_balance": "CREDIT",
+      "opening": "-15000.0000",
+      "opening_side": "CREDIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "DIRECTOR"
+     },
+     {
+      "account_code": "2210",
+      "account_name": "Statutory Taxes Payable - GST/VAT/CIT (應交稅費)",
+      "account_type": "LIABILITY",
+      "adjustment_credit": "11200.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "-36200.0000",
+      "closing_side": "CREDIT",
+      "display_balance": "36200.0000",
+      "fs_category": "TAX_PAYABLE",
+      "normal_balance": "CREDIT",
+      "opening": "-10000.0000",
+      "opening_side": "CREDIT",
+      "period_credit": "15000.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "TAX"
+     },
+     {
+      "account_code": "3100",
+      "account_name": "Share Capital / Owner's Capital & Opening Surplus (實收資本及期初留存)",
+      "account_type": "EQUITY",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "-100000.0000",
+      "closing_side": "CREDIT",
+      "display_balance": "100000.0000",
+      "fs_category": "EQUITY",
+      "normal_balance": "CREDIT",
+      "opening": "-100000.0000",
+      "opening_side": "CREDIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "EQ"
+     },
+     {
+      "account_code": "4100",
+      "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
+      "account_type": "REVENUE",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "-150000.0000",
+      "closing_side": "CREDIT",
+      "display_balance": "150000.0000",
+      "fs_category": "REVENUE",
+      "normal_balance": "CREDIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "150000.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "PL-10"
+     },
+     {
+      "account_code": "5100",
+      "account_name": "Direct Cloud GPU & LLM API Token Cost (主營業務成本)",
+      "account_type": "EXPENSE",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "24000.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "24000.0000",
+      "fs_category": "COGS",
+      "normal_balance": "DEBIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
+      "period_debit": "24000.0000",
+      "statement_ref": "PL-20"
+     },
+     {
+      "account_code": "6100",
+      "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+      "account_type": "EXPENSE",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "5000.0000",
+      "closing": "32500.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "32500.0000",
+      "fs_category": "OPEX",
+      "normal_balance": "DEBIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "200.0000",
+      "period_debit": "27700.0000",
+      "statement_ref": "PL-40"
+     },
+     {
+      "account_code": "6410",
+      "account_name": "Depreciation Expense (折舊費用)",
+      "account_type": "EXPENSE",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "2000.0000",
+      "closing": "2000.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "2000.0000",
+      "fs_category": "DEPRECIATION",
+      "normal_balance": "DEBIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "FA"
+     },
+     {
+      "account_code": "7500",
+      "account_name": "Income Tax Expense (所得稅費用)",
+      "account_type": "EXPENSE",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "11200.0000",
+      "closing": "11200.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "11200.0000",
+      "fs_category": "TAX_EXPENSE",
+      "normal_balance": "DEBIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "TAX"
+     }
+    ]
+   }
+  }
+ ]
+}

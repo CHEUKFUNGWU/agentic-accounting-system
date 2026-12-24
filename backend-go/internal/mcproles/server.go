@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -253,8 +254,15 @@ type bodyRecorder struct {
 func audit(deps *Dependencies, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil {
+			const maxMCPBodyBytes = 64 << 20 // evidence payloads are bounded; refuse unbounded bodies
+			r.Body = http.MaxBytesReader(w, r.Body, maxMCPBodyBytes)
 			raw, err := io.ReadAll(r.Body)
 			if err != nil {
+				var tooLarge *http.MaxBytesError
+				if errors.As(err, &tooLarge) {
+					http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+					return
+				}
 				http.Error(w, "failed to read request body", http.StatusBadRequest)
 				return
 			}
@@ -267,7 +275,6 @@ func audit(deps *Dependencies, next http.Handler) http.Handler {
 			// tool handler leaves its trace (§3 audit-trail invariant);
 			// callTool's recover converts the panic itself into a refusal.
 			defer func() {
-				capture.flush()
 				rec.status = capture.status
 				rec.respBody = capture.body.Bytes()
 				// The audit write runs on a cancellation-proof context (the
@@ -288,10 +295,9 @@ func audit(deps *Dependencies, next http.Handler) http.Handler {
 // auditResponseWriter captures the status and body bytes.
 type auditResponseWriter struct {
 	http.ResponseWriter
-	status  int
-	body    bytes.Buffer
-	wrote   bool
-	flushed bool
+	status int
+	body   bytes.Buffer
+	wrote  bool
 }
 
 func (w *auditResponseWriter) WriteHeader(status int) {
@@ -310,10 +316,6 @@ func (w *auditResponseWriter) Write(b []byte) (int, error) {
 	w.body.Write(b)
 	return w.ResponseWriter.Write(b)
 }
-
-// flush writes the captured status for callers reading after the handler
-// returns (WriteHeader already passed through).
-func (w *auditResponseWriter) flush() { w.flushed = true }
 
 // writeAudit ports RequirePosition._audit: one row per tools/call, with
 // the redacted params, the outcome and the refusal code.

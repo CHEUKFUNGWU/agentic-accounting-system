@@ -1,0 +1,938 @@
+{
+ "module": "rest",
+ "case": "bl28_ingress_replay_duplicates",
+ "description": "The same webhook payload (with or without an Idempotency-Key) and the same AJE each create a new independently postable journal.",
+ "finding": "BL-28",
+ "fixed_now": "2026-10-20T12:00:00+00:00",
+ "principals": [
+  {
+   "principal_key": "ap-clerk-01",
+   "position_id": "AP_CLERK",
+   "display_name": "AP Clerk Bot (應付會計)",
+   "is_human": false
+  },
+  {
+   "principal_key": "cpa-griffin",
+   "position_id": "CPA_ADVISOR",
+   "display_name": "Griffin (CPA / External Reviewer)",
+   "is_human": true
+  }
+ ],
+ "rules": {
+  "voucher_number": true,
+  "reporting_pack": true,
+  "outbox_status": true,
+  "tax_credit_box": true
+ },
+ "steps": [
+  {
+   "name": "w split",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/webhooks/personal-expense-split",
+   "json": {
+    "entity_code": "AU-OPC-01",
+    "expense_description": "Founder travel mixed with business",
+    "gross_amount_paid": "1100.0000",
+    "tax_rate": "0.10",
+    "business_use_pct": "0.70",
+    "evidence_uri": "s3://evidence/travel-101.pdf"
+   },
+   "capture": {
+    "j1": "maker_result.journal_id"
+   }
+  },
+  {
+   "name": "w same payload again",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/webhooks/personal-expense-split",
+   "json": {
+    "entity_code": "AU-OPC-01",
+    "expense_description": "Founder travel mixed with business",
+    "gross_amount_paid": "1100.0000",
+    "tax_rate": "0.10",
+    "business_use_pct": "0.70",
+    "evidence_uri": "s3://evidence/travel-101.pdf"
+   }
+  },
+  {
+   "name": "w same payload with idempotency key",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/webhooks/personal-expense-split",
+   "json": {
+    "entity_code": "AU-OPC-01",
+    "expense_description": "Founder travel mixed with business",
+    "gross_amount_paid": "1100.0000",
+    "tax_rate": "0.10",
+    "business_use_pct": "0.70",
+    "evidence_uri": "s3://evidence/travel-101.pdf"
+   },
+   "headers": {
+    "Idempotency-Key": "7f000000-0000-4000-8000-000000000028"
+   }
+  },
+  {
+   "name": "w different payload same key",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/webhooks/personal-expense-split",
+   "json": {
+    "entity_code": "AU-OPC-01",
+    "expense_description": "Founder travel mixed with business",
+    "gross_amount_paid": "1300.0000",
+    "tax_rate": "0.10",
+    "business_use_pct": "0.70",
+    "evidence_uri": "s3://evidence/travel-101.pdf"
+   },
+   "headers": {
+    "Idempotency-Key": "7f000000-0000-4000-8000-000000000028"
+   }
+  },
+  {
+   "name": "a aje",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/reporting/aje",
+   "json": {
+    "entity_code": "AU-OPC-01",
+    "debit_account_code": "6100",
+    "credit_account_code": "2110",
+    "amount": "1500.0000",
+    "memo": "Accrued external CPA review fee",
+    "statement_ref": "AP"
+   },
+   "capture": {
+    "a1": "aje_result.journal_id"
+   }
+  },
+  {
+   "name": "a same aje again",
+   "actor": "ap-clerk-01",
+   "method": "POST",
+   "path": "/api/v1/reporting/aje",
+   "json": {
+    "entity_code": "AU-OPC-01",
+    "debit_account_code": "6100",
+    "credit_account_code": "2110",
+    "amount": "1500.0000",
+    "memo": "Accrued external CPA review fee",
+    "statement_ref": "AP"
+   }
+  },
+  {
+   "name": "pending journals",
+   "actor": "cpa-griffin",
+   "method": "GET",
+   "path": "/api/v1/journals/pending?entity_code=AU-OPC-01"
+  }
+ ],
+ "expected": [
+  {
+   "name": "w split",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "maker_result": {
+     "journal": {
+      "accounting_date": "2026-10-20",
+      "ai_confidence_score": "0.9700",
+      "ai_reasoning_summary": "Mixed Expense Apportionment (70% Business): Founder travel mixed with business. Personal portion (AUD 330.0000) routed to DD (Director Loan / Owner Drawings).",
+      "approved_by_principal_id": null,
+      "approved_by_principal_key": null,
+      "book_scope": "PRIMARY_STANDALONE",
+      "compliance_warnings": [
+       "Personal split of AUD 330.0000 charged to DD (2190)."
+      ],
+      "created_by_principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0003",
+      "created_by_principal_key": "ap-clerk-01",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "evidence_uris": [
+       "s3://evidence/travel-101.pdf"
+      ],
+      "journal_id": "<uuid>",
+      "lines": [
+       {
+        "account_code": "6100",
+        "credit": "0.0000",
+        "debit": "700.0000",
+        "line_number": 1,
+        "memo": "Business portion (70%)"
+       },
+       {
+        "account_code": "1420",
+        "credit": "0.0000",
+        "debit": "70.0000",
+        "line_number": 2,
+        "memo": "Recoverable Input GST/VAT"
+       },
+       {
+        "account_code": "2190",
+        "credit": "0.0000",
+        "debit": "330.0000",
+        "line_number": 3,
+        "memo": "Personal portion routed to Director Loan / Drawings [DD]"
+       },
+       {
+        "account_code": "1110",
+        "credit": "1100.0000",
+        "debit": "0.0000",
+        "line_number": 4,
+        "memo": "Paid from Business Bank Account"
+       }
+      ],
+      "period": "2026-10",
+      "revision": 0,
+      "source_module": "EXPENSE_SPLIT",
+      "status": "PENDING_CHECKER",
+      "statutory_return_boxes": {
+       "RECOVERABLE_INPUT_TAX": "70.0000"
+      },
+      "total_credit": "1100.0000",
+      "total_debit": "1100.0000"
+     },
+     "journal_id": "<uuid>",
+     "split_entry": {
+      "business_expense_debit": "700.0000",
+      "business_use_pct": "70%",
+      "created_by": "AP Clerk Bot (應付會計)",
+      "description": "Founder travel mixed with business",
+      "entity_code": "AU-OPC-01",
+      "evidence_uri": "s3://evidence/travel-101.pdf",
+      "gross_amount": "1100.0000",
+      "journal_id": "<uuid>",
+      "personal_amount": "330.0000",
+      "recoverable_tax_debit": "70.0000"
+     },
+     "status": "PROPOSED_AWAITING_REVIEW"
+    }
+   }
+  },
+  {
+   "name": "w same payload again",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "maker_result": {
+     "journal": {
+      "accounting_date": "2026-10-20",
+      "ai_confidence_score": "0.9700",
+      "ai_reasoning_summary": "Mixed Expense Apportionment (70% Business): Founder travel mixed with business. Personal portion (AUD 330.0000) routed to DD (Director Loan / Owner Drawings).",
+      "approved_by_principal_id": null,
+      "approved_by_principal_key": null,
+      "book_scope": "PRIMARY_STANDALONE",
+      "compliance_warnings": [
+       "Personal split of AUD 330.0000 charged to DD (2190)."
+      ],
+      "created_by_principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0003",
+      "created_by_principal_key": "ap-clerk-01",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "evidence_uris": [
+       "s3://evidence/travel-101.pdf"
+      ],
+      "journal_id": "<uuid>",
+      "lines": [
+       {
+        "account_code": "6100",
+        "credit": "0.0000",
+        "debit": "700.0000",
+        "line_number": 1,
+        "memo": "Business portion (70%)"
+       },
+       {
+        "account_code": "1420",
+        "credit": "0.0000",
+        "debit": "70.0000",
+        "line_number": 2,
+        "memo": "Recoverable Input GST/VAT"
+       },
+       {
+        "account_code": "2190",
+        "credit": "0.0000",
+        "debit": "330.0000",
+        "line_number": 3,
+        "memo": "Personal portion routed to Director Loan / Drawings [DD]"
+       },
+       {
+        "account_code": "1110",
+        "credit": "1100.0000",
+        "debit": "0.0000",
+        "line_number": 4,
+        "memo": "Paid from Business Bank Account"
+       }
+      ],
+      "period": "2026-10",
+      "revision": 0,
+      "source_module": "EXPENSE_SPLIT",
+      "status": "PENDING_CHECKER",
+      "statutory_return_boxes": {
+       "RECOVERABLE_INPUT_TAX": "70.0000"
+      },
+      "total_credit": "1100.0000",
+      "total_debit": "1100.0000"
+     },
+     "journal_id": "<uuid>",
+     "split_entry": {
+      "business_expense_debit": "700.0000",
+      "business_use_pct": "70%",
+      "created_by": "AP Clerk Bot (應付會計)",
+      "description": "Founder travel mixed with business",
+      "entity_code": "AU-OPC-01",
+      "evidence_uri": "s3://evidence/travel-101.pdf",
+      "gross_amount": "1100.0000",
+      "journal_id": "<uuid>",
+      "personal_amount": "330.0000",
+      "recoverable_tax_debit": "70.0000"
+     },
+     "status": "PROPOSED_AWAITING_REVIEW"
+    }
+   }
+  },
+  {
+   "name": "w same payload with idempotency key",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "maker_result": {
+     "journal": {
+      "accounting_date": "2026-10-20",
+      "ai_confidence_score": "0.9700",
+      "ai_reasoning_summary": "Mixed Expense Apportionment (70% Business): Founder travel mixed with business. Personal portion (AUD 330.0000) routed to DD (Director Loan / Owner Drawings).",
+      "approved_by_principal_id": null,
+      "approved_by_principal_key": null,
+      "book_scope": "PRIMARY_STANDALONE",
+      "compliance_warnings": [
+       "Personal split of AUD 330.0000 charged to DD (2190)."
+      ],
+      "created_by_principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0003",
+      "created_by_principal_key": "ap-clerk-01",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "evidence_uris": [
+       "s3://evidence/travel-101.pdf"
+      ],
+      "journal_id": "<uuid>",
+      "lines": [
+       {
+        "account_code": "6100",
+        "credit": "0.0000",
+        "debit": "700.0000",
+        "line_number": 1,
+        "memo": "Business portion (70%)"
+       },
+       {
+        "account_code": "1420",
+        "credit": "0.0000",
+        "debit": "70.0000",
+        "line_number": 2,
+        "memo": "Recoverable Input GST/VAT"
+       },
+       {
+        "account_code": "2190",
+        "credit": "0.0000",
+        "debit": "330.0000",
+        "line_number": 3,
+        "memo": "Personal portion routed to Director Loan / Drawings [DD]"
+       },
+       {
+        "account_code": "1110",
+        "credit": "1100.0000",
+        "debit": "0.0000",
+        "line_number": 4,
+        "memo": "Paid from Business Bank Account"
+       }
+      ],
+      "period": "2026-10",
+      "revision": 0,
+      "source_module": "EXPENSE_SPLIT",
+      "status": "PENDING_CHECKER",
+      "statutory_return_boxes": {
+       "RECOVERABLE_INPUT_TAX": "70.0000"
+      },
+      "total_credit": "1100.0000",
+      "total_debit": "1100.0000"
+     },
+     "journal_id": "<uuid>",
+     "split_entry": {
+      "business_expense_debit": "700.0000",
+      "business_use_pct": "70%",
+      "created_by": "AP Clerk Bot (應付會計)",
+      "description": "Founder travel mixed with business",
+      "entity_code": "AU-OPC-01",
+      "evidence_uri": "s3://evidence/travel-101.pdf",
+      "gross_amount": "1100.0000",
+      "journal_id": "<uuid>",
+      "personal_amount": "330.0000",
+      "recoverable_tax_debit": "70.0000"
+     },
+     "status": "PROPOSED_AWAITING_REVIEW"
+    }
+   }
+  },
+  {
+   "name": "w different payload same key",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "maker_result": {
+     "journal": {
+      "accounting_date": "2026-10-20",
+      "ai_confidence_score": "0.9700",
+      "ai_reasoning_summary": "Mixed Expense Apportionment (70% Business): Founder travel mixed with business. Personal portion (AUD 390.0000) routed to DD (Director Loan / Owner Drawings).",
+      "approved_by_principal_id": null,
+      "approved_by_principal_key": null,
+      "book_scope": "PRIMARY_STANDALONE",
+      "compliance_warnings": [
+       "Personal split of AUD 390.0000 charged to DD (2190)."
+      ],
+      "created_by_principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0003",
+      "created_by_principal_key": "ap-clerk-01",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "evidence_uris": [
+       "s3://evidence/travel-101.pdf"
+      ],
+      "journal_id": "<uuid>",
+      "lines": [
+       {
+        "account_code": "6100",
+        "credit": "0.0000",
+        "debit": "827.2727",
+        "line_number": 1,
+        "memo": "Business portion (70%)"
+       },
+       {
+        "account_code": "1420",
+        "credit": "0.0000",
+        "debit": "82.7273",
+        "line_number": 2,
+        "memo": "Recoverable Input GST/VAT"
+       },
+       {
+        "account_code": "2190",
+        "credit": "0.0000",
+        "debit": "390.0000",
+        "line_number": 3,
+        "memo": "Personal portion routed to Director Loan / Drawings [DD]"
+       },
+       {
+        "account_code": "1110",
+        "credit": "1300.0000",
+        "debit": "0.0000",
+        "line_number": 4,
+        "memo": "Paid from Business Bank Account"
+       }
+      ],
+      "period": "2026-10",
+      "revision": 0,
+      "source_module": "EXPENSE_SPLIT",
+      "status": "PENDING_CHECKER",
+      "statutory_return_boxes": {
+       "RECOVERABLE_INPUT_TAX": "82.7273"
+      },
+      "total_credit": "1300.0000",
+      "total_debit": "1300.0000"
+     },
+     "journal_id": "<uuid>",
+     "split_entry": {
+      "business_expense_debit": "827.2727",
+      "business_use_pct": "70%",
+      "created_by": "AP Clerk Bot (應付會計)",
+      "description": "Founder travel mixed with business",
+      "entity_code": "AU-OPC-01",
+      "evidence_uri": "s3://evidence/travel-101.pdf",
+      "gross_amount": "1300.0000",
+      "journal_id": "<uuid>",
+      "personal_amount": "390.0000",
+      "recoverable_tax_debit": "82.7273"
+     },
+     "status": "PROPOSED_AWAITING_REVIEW"
+    }
+   }
+  },
+  {
+   "name": "a aje",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "aje_result": {
+     "aje": {
+      "aje_id": "<aje-id>",
+      "amount": "1500.0000",
+      "created_at": "2026-10-20T12:00:00+00:00",
+      "created_by": "AP Clerk Bot (應付會計)",
+      "credit_account_code": "2110",
+      "debit_account_code": "6100",
+      "entity_code": "AU-OPC-01",
+      "maker_principal_key": "ap-clerk-01",
+      "memo": "Accrued external CPA review fee",
+      "owner_position": "AP_CLERK",
+      "statement_ref": "AP"
+     },
+     "entry_layer": "AJE_MONTH_END",
+     "journal_id": "<uuid>",
+     "note": "調整分錄現在是一張憑證，需要複核後才會進到調整分錄欄位並反映在報表。",
+     "status": "AJE_PENDING_REVIEW",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "a same aje again",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "aje_result": {
+     "aje": {
+      "aje_id": "<aje-id>",
+      "amount": "1500.0000",
+      "created_at": "2026-10-20T12:00:00+00:00",
+      "created_by": "AP Clerk Bot (應付會計)",
+      "credit_account_code": "2110",
+      "debit_account_code": "6100",
+      "entity_code": "AU-OPC-01",
+      "maker_principal_key": "ap-clerk-01",
+      "memo": "Accrued external CPA review fee",
+      "owner_position": "AP_CLERK",
+      "statement_ref": "AP"
+     },
+     "entry_layer": "AJE_MONTH_END",
+     "journal_id": "<uuid>",
+     "note": "調整分錄現在是一張憑證，需要複核後才會進到調整分錄欄位並反映在報表。",
+     "status": "AJE_PENDING_REVIEW",
+     "voucher_no": "<voucher-no>"
+    }
+   }
+  },
+  {
+   "name": "pending journals",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json",
+    "cache-control": "no-store"
+   },
+   "body": {
+    "journals": [
+     {
+      "accounting_date": "2026-10-20",
+      "ai_confidence_score": "0.9700",
+      "ai_reasoning_summary": "Mixed Expense Apportionment (70% Business): Founder travel mixed with business. Personal portion (AUD 330.0000) routed to DD (Director Loan / Owner Drawings).",
+      "approved_by_principal_id": null,
+      "approved_by_principal_key": null,
+      "basis": null,
+      "block_index": 0,
+      "created_at": "2026-10-20T12:00:00",
+      "created_by_principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0003",
+      "created_by_principal_key": "ap-clerk-01",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": null,
+      "entry_layer": null,
+      "evidence_uris": [
+       "s3://evidence/travel-101.pdf"
+      ],
+      "journal_id": "<uuid>",
+      "lines": [
+       {
+        "account_code": "6100",
+        "credit": "0.0000",
+        "debit": "700.0000",
+        "line_number": 1,
+        "memo": "Business portion (70%)"
+       },
+       {
+        "account_code": "1420",
+        "credit": "0.0000",
+        "debit": "70.0000",
+        "line_number": 2,
+        "memo": "Recoverable Input GST/VAT"
+       },
+       {
+        "account_code": "2190",
+        "credit": "0.0000",
+        "debit": "330.0000",
+        "line_number": 3,
+        "memo": "Personal portion routed to Director Loan / Drawings [DD]"
+       },
+       {
+        "account_code": "1110",
+        "credit": "1100.0000",
+        "debit": "0.0000",
+        "line_number": 4,
+        "memo": "Paid from Business Bank Account"
+       }
+      ],
+      "memo": null,
+      "period": "2026-10",
+      "posted_at": null,
+      "prev_entry_hash": null,
+      "proposal_json": null,
+      "reject_reason": null,
+      "reversal_of_journal_id": null,
+      "review_notes": null,
+      "revision": 0,
+      "source_module": "EXPENSE_SPLIT",
+      "status": "PENDING_CHECKER",
+      "submitted_at": null,
+      "total_credit": "1100.0000",
+      "total_debit": "1100.0000",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "accounting_date": "2026-10-20",
+      "ai_confidence_score": "0.9700",
+      "ai_reasoning_summary": "Mixed Expense Apportionment (70% Business): Founder travel mixed with business. Personal portion (AUD 330.0000) routed to DD (Director Loan / Owner Drawings).",
+      "approved_by_principal_id": null,
+      "approved_by_principal_key": null,
+      "basis": null,
+      "block_index": 0,
+      "created_at": "2026-10-20T12:00:00",
+      "created_by_principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0003",
+      "created_by_principal_key": "ap-clerk-01",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": null,
+      "entry_layer": null,
+      "evidence_uris": [
+       "s3://evidence/travel-101.pdf"
+      ],
+      "journal_id": "<uuid>",
+      "lines": [
+       {
+        "account_code": "6100",
+        "credit": "0.0000",
+        "debit": "700.0000",
+        "line_number": 1,
+        "memo": "Business portion (70%)"
+       },
+       {
+        "account_code": "1420",
+        "credit": "0.0000",
+        "debit": "70.0000",
+        "line_number": 2,
+        "memo": "Recoverable Input GST/VAT"
+       },
+       {
+        "account_code": "2190",
+        "credit": "0.0000",
+        "debit": "330.0000",
+        "line_number": 3,
+        "memo": "Personal portion routed to Director Loan / Drawings [DD]"
+       },
+       {
+        "account_code": "1110",
+        "credit": "1100.0000",
+        "debit": "0.0000",
+        "line_number": 4,
+        "memo": "Paid from Business Bank Account"
+       }
+      ],
+      "memo": null,
+      "period": "2026-10",
+      "posted_at": null,
+      "prev_entry_hash": null,
+      "proposal_json": null,
+      "reject_reason": null,
+      "reversal_of_journal_id": null,
+      "review_notes": null,
+      "revision": 0,
+      "source_module": "EXPENSE_SPLIT",
+      "status": "PENDING_CHECKER",
+      "submitted_at": null,
+      "total_credit": "1100.0000",
+      "total_debit": "1100.0000",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "accounting_date": "2026-10-20",
+      "ai_confidence_score": "0.9700",
+      "ai_reasoning_summary": "Mixed Expense Apportionment (70% Business): Founder travel mixed with business. Personal portion (AUD 330.0000) routed to DD (Director Loan / Owner Drawings).",
+      "approved_by_principal_id": null,
+      "approved_by_principal_key": null,
+      "basis": null,
+      "block_index": 0,
+      "created_at": "2026-10-20T12:00:00",
+      "created_by_principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0003",
+      "created_by_principal_key": "ap-clerk-01",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": null,
+      "entry_layer": null,
+      "evidence_uris": [
+       "s3://evidence/travel-101.pdf"
+      ],
+      "journal_id": "<uuid>",
+      "lines": [
+       {
+        "account_code": "6100",
+        "credit": "0.0000",
+        "debit": "700.0000",
+        "line_number": 1,
+        "memo": "Business portion (70%)"
+       },
+       {
+        "account_code": "1420",
+        "credit": "0.0000",
+        "debit": "70.0000",
+        "line_number": 2,
+        "memo": "Recoverable Input GST/VAT"
+       },
+       {
+        "account_code": "2190",
+        "credit": "0.0000",
+        "debit": "330.0000",
+        "line_number": 3,
+        "memo": "Personal portion routed to Director Loan / Drawings [DD]"
+       },
+       {
+        "account_code": "1110",
+        "credit": "1100.0000",
+        "debit": "0.0000",
+        "line_number": 4,
+        "memo": "Paid from Business Bank Account"
+       }
+      ],
+      "memo": null,
+      "period": "2026-10",
+      "posted_at": null,
+      "prev_entry_hash": null,
+      "proposal_json": null,
+      "reject_reason": null,
+      "reversal_of_journal_id": null,
+      "review_notes": null,
+      "revision": 0,
+      "source_module": "EXPENSE_SPLIT",
+      "status": "PENDING_CHECKER",
+      "submitted_at": null,
+      "total_credit": "1100.0000",
+      "total_debit": "1100.0000",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "accounting_date": "2026-10-20",
+      "ai_confidence_score": "0.9700",
+      "ai_reasoning_summary": "Mixed Expense Apportionment (70% Business): Founder travel mixed with business. Personal portion (AUD 390.0000) routed to DD (Director Loan / Owner Drawings).",
+      "approved_by_principal_id": null,
+      "approved_by_principal_key": null,
+      "basis": null,
+      "block_index": 0,
+      "created_at": "2026-10-20T12:00:00",
+      "created_by_principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0003",
+      "created_by_principal_key": "ap-clerk-01",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": null,
+      "entry_layer": null,
+      "evidence_uris": [
+       "s3://evidence/travel-101.pdf"
+      ],
+      "journal_id": "<uuid>",
+      "lines": [
+       {
+        "account_code": "6100",
+        "credit": "0.0000",
+        "debit": "827.2727",
+        "line_number": 1,
+        "memo": "Business portion (70%)"
+       },
+       {
+        "account_code": "1420",
+        "credit": "0.0000",
+        "debit": "82.7273",
+        "line_number": 2,
+        "memo": "Recoverable Input GST/VAT"
+       },
+       {
+        "account_code": "2190",
+        "credit": "0.0000",
+        "debit": "390.0000",
+        "line_number": 3,
+        "memo": "Personal portion routed to Director Loan / Drawings [DD]"
+       },
+       {
+        "account_code": "1110",
+        "credit": "1300.0000",
+        "debit": "0.0000",
+        "line_number": 4,
+        "memo": "Paid from Business Bank Account"
+       }
+      ],
+      "memo": null,
+      "period": "2026-10",
+      "posted_at": null,
+      "prev_entry_hash": null,
+      "proposal_json": null,
+      "reject_reason": null,
+      "reversal_of_journal_id": null,
+      "review_notes": null,
+      "revision": 0,
+      "source_module": "EXPENSE_SPLIT",
+      "status": "PENDING_CHECKER",
+      "submitted_at": null,
+      "total_credit": "1300.0000",
+      "total_debit": "1300.0000",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "accounting_date": "2026-10-28",
+      "ai_confidence_score": "1.0000",
+      "ai_reasoning_summary": "Month-end adjusting entry (AP). Awaiting review.",
+      "approved_by_principal_id": null,
+      "approved_by_principal_key": null,
+      "basis": "JUDGEMENT",
+      "block_index": 0,
+      "created_at": "2026-10-20T12:00:00",
+      "created_by_principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0003",
+      "created_by_principal_key": "ap-clerk-01",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": null,
+      "entry_layer": "AJE_MONTH_END",
+      "evidence_uris": [
+       {
+        "kind": "statement_reference",
+        "mime": "application/vnd.agentic-accounting.statement-schedule",
+        "name": "AP",
+        "sha256": "",
+        "size": 0,
+        "stored_name": "<stored>",
+        "uploaded_at": "2026-10-20T12:00:00+00:00",
+        "uploaded_by": "ap-clerk-01"
+       }
+      ],
+      "journal_id": "<uuid>",
+      "lines": [
+       {
+        "account_code": "6100",
+        "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+        "counterparty": "",
+        "credit": "0.0000",
+        "debit": "1500.0000",
+        "line_number": 1,
+        "memo": "Accrued external CPA review fee",
+        "statement_ref": "AP",
+        "tax_code": ""
+       },
+       {
+        "account_code": "2110",
+        "account_name": "Accounts Payable & Accrued Expenses (應付賬款及應計費用)",
+        "counterparty": "",
+        "credit": "1500.0000",
+        "debit": "0.0000",
+        "line_number": 2,
+        "memo": "Accrued external CPA review fee",
+        "statement_ref": "AP",
+        "tax_code": ""
+       }
+      ],
+      "memo": "Accrued external CPA review fee",
+      "period": "2026-10",
+      "posted_at": null,
+      "prev_entry_hash": null,
+      "proposal_json": null,
+      "reject_reason": null,
+      "reversal_of_journal_id": null,
+      "review_notes": null,
+      "revision": 0,
+      "source_module": "AJE",
+      "status": "PENDING_CHECKER",
+      "submitted_at": null,
+      "total_credit": "1500.0000",
+      "total_debit": "1500.0000",
+      "voucher_no": "<voucher-no>"
+     },
+     {
+      "accounting_date": "2026-10-28",
+      "ai_confidence_score": "1.0000",
+      "ai_reasoning_summary": "Month-end adjusting entry (AP). Awaiting review.",
+      "approved_by_principal_id": null,
+      "approved_by_principal_key": null,
+      "basis": "JUDGEMENT",
+      "block_index": 0,
+      "created_at": "2026-10-20T12:00:00",
+      "created_by_principal_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeee0003",
+      "created_by_principal_key": "ap-clerk-01",
+      "currency": "AUD",
+      "entity_code": "AU-OPC-01",
+      "entry_hash": null,
+      "entry_layer": "AJE_MONTH_END",
+      "evidence_uris": [
+       {
+        "kind": "statement_reference",
+        "mime": "application/vnd.agentic-accounting.statement-schedule",
+        "name": "AP",
+        "sha256": "",
+        "size": 0,
+        "stored_name": "<stored>",
+        "uploaded_at": "2026-10-20T12:00:00+00:00",
+        "uploaded_by": "ap-clerk-01"
+       }
+      ],
+      "journal_id": "<uuid>",
+      "lines": [
+       {
+        "account_code": "6100",
+        "account_name": "Operating, Software, Rent & Professional Expenses (管理及營運費用)",
+        "counterparty": "",
+        "credit": "0.0000",
+        "debit": "1500.0000",
+        "line_number": 1,
+        "memo": "Accrued external CPA review fee",
+        "statement_ref": "AP",
+        "tax_code": ""
+       },
+       {
+        "account_code": "2110",
+        "account_name": "Accounts Payable & Accrued Expenses (應付賬款及應計費用)",
+        "counterparty": "",
+        "credit": "1500.0000",
+        "debit": "0.0000",
+        "line_number": 2,
+        "memo": "Accrued external CPA review fee",
+        "statement_ref": "AP",
+        "tax_code": ""
+       }
+      ],
+      "memo": "Accrued external CPA review fee",
+      "period": "2026-10",
+      "posted_at": null,
+      "prev_entry_hash": null,
+      "proposal_json": null,
+      "reject_reason": null,
+      "reversal_of_journal_id": null,
+      "review_notes": null,
+      "revision": 0,
+      "source_module": "AJE",
+      "status": "PENDING_CHECKER",
+      "submitted_at": null,
+      "total_credit": "1500.0000",
+      "total_debit": "1500.0000",
+      "voucher_no": "<voucher-no>"
+     }
+    ],
+    "pending_count": 6
+   }
+  }
+ ]
+}
