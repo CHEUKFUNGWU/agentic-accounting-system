@@ -287,39 +287,58 @@ func TestCounterexampleB07DisplayNameDoesNotSeparateDuties(t *testing.T) {
 }
 
 // B13: malformed amounts, missing fields and oversized bodies are refused
-// with an error; nothing is defaulted to zero.
+// with an error; nothing is defaulted to zero. JSON bodies over 1 MiB are
+// refused with 413 (P6-CX-03).
 func TestCounterexampleB13MalformedInputIsRefused(t *testing.T) {
 	base := counterexampleServer(t)
 	agent := apitest.Token("ap-clerk-01")
 	cpa, _ := humanSession(t, base, "cpa-griffin")
 	before := draftCount(t, base, cpa)
-	// Cases the Go port (like the Python reference) does not refuse yet are
-	// skipped with the open item they wait on; the phase evidence records
-	// them as failing counterexamples pending the owner's decision.
-	bad := map[string]struct{ amount, pending string }{
-		"nan":       {"NaN", "P6-CX-01: answered 500, not a refusal"},
-		"infinity":  {"Infinity", "P6-CX-01: answered 500, not a refusal"},
-		"text":      {"ten", "P6-CX-01: answered 500, not a refusal"},
-		"empty":     {"", ""},
-		"too_exact": {"10.00001", "P6-CX-02: rounded to 4 places and accepted"},
+	// P6-CX-01 and P6-CX-02 (owner decision 2026-12-24): non-numeric and
+	// over-precise amounts are refused with a line-numbered 400, not a 500
+	// or a silent rounding.
+	bad := map[string]struct {
+		amount string
+		want   int
+	}{
+		"nan":       {"NaN", 400},
+		"infinity":  {"Infinity", 400},
+		"text":      {"ten", 400},
+		"empty":     {"", 400},
+		"too_exact": {"10.00001", 400},
+		"too_big":   {"1234567890123456789012345.6789", 400},
 	}
 	for name, c := range bad {
-		amount := c.amount
-		pending := c.pending
+		amount, want := c.amount, c.want
 		t.Run(name, func(t *testing.T) {
-			if pending != "" {
-				t.Skip("pending owner decision, " + pending)
-			}
 			body := prepaidDraft("B13 " + name)
 			lines := body["lines"].([]any)
 			lines[0].(map[string]any)["debit"] = amount
 			lines[1].(map[string]any)["credit"] = amount
 			resp, out := doJSON(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", body)
-			if resp.StatusCode < 400 || resp.StatusCode >= 500 {
-				t.Fatalf("amount %q: %d %v, want a 4xx refusal", amount, resp.StatusCode, out)
+			if resp.StatusCode != want {
+				t.Fatalf("amount %q: %d %v, want %d", amount, resp.StatusCode, out, want)
+			}
+			if amount != "" {
+				if d, _ := out["detail"].(string); !strings.HasPrefix(d, "第 1 行") {
+					t.Fatalf("amount %q: detail %v does not name line 1", amount, out["detail"])
+				}
 			}
 		})
 	}
+	t.Run("update_too_exact", func(t *testing.T) {
+		_, out := doJSON(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", prepaidDraft("B13 update"))
+		jid := voucherID(t, out)
+		body := prepaidDraft("B13 update")
+		lines := body["lines"].([]any)
+		lines[0].(map[string]any)["debit"] = "200.00001"
+		lines[1].(map[string]any)["credit"] = "200.00001"
+		resp, out := doJSON(t, http.MethodPut, base+"/api/v1/vouchers/"+jid, agent, "", map[string]any{"lines": body["lines"]})
+		if resp.StatusCode != 400 {
+			t.Fatalf("update with over-precise amount: %d %v, want 400", resp.StatusCode, out)
+		}
+		before++ // this subtest's own draft stays
+	})
 	t.Run("missing_lines", func(t *testing.T) {
 		resp, out := doJSON(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", map[string]any{"entity_code": "AU-OPC-01"})
 		if resp.StatusCode < 400 || resp.StatusCode >= 500 {
@@ -327,7 +346,6 @@ func TestCounterexampleB13MalformedInputIsRefused(t *testing.T) {
 		}
 	})
 	t.Run("oversized_body", func(t *testing.T) {
-		t.Skip("pending owner decision, P6-CX-03: no request size limit on REST JSON bodies")
 		body := prepaidDraft("B13 oversized " + strings.Repeat("x", 64<<20))
 		raw, _ := json.Marshal(body)
 		req, _ := http.NewRequest(http.MethodPost, base+"/api/v1/vouchers", bytes.NewReader(raw))
@@ -339,8 +357,8 @@ func TestCounterexampleB13MalformedInputIsRefused(t *testing.T) {
 			return
 		}
 		resp.Body.Close()
-		if resp.StatusCode < 400 || resp.StatusCode >= 500 {
-			t.Fatalf("64 MiB body: %d, want a 4xx refusal", resp.StatusCode)
+		if resp.StatusCode != http.StatusRequestEntityTooLarge {
+			t.Fatalf("64 MiB body: %d, want 413", resp.StatusCode)
 		}
 	})
 	if got := draftCount(t, base, cpa); got != before {

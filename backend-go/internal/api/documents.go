@@ -203,7 +203,7 @@ func validateToVoucherBody(body map[string]any, raw map[string]json.RawMessage) 
 }
 
 func (s *Server) handleDocumentToVoucher(w http.ResponseWriter, r *http.Request) {
-	body, raw, ae := decodeJSONObject(r)
+	body, raw, ae := decodeJSONObject(w, r)
 	if ae != nil {
 		writeAPIError(w, ae)
 		return
@@ -279,7 +279,7 @@ func (s *Server) handleDocumentToVoucher(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleVoidDocument(w http.ResponseWriter, r *http.Request) {
-	body, _, ae := decodeOptionalJSONObject(r)
+	body, _, ae := decodeOptionalJSONObject(w, r)
 	if ae != nil {
 		writeAPIError(w, ae)
 		return

@@ -88,7 +88,7 @@ func (s *Server) reportPackMap(ctx context.Context, entity, period string) (any,
 }
 
 func (s *Server) handleReportingAJE(w http.ResponseWriter, r *http.Request) {
-	body, _, ae := decodeJSONObject(r)
+	body, _, ae := decodeJSONObject(w, r)
 	if ae != nil {
 		writeAPIError(w, ae)
 		return
@@ -324,7 +324,7 @@ func addOneDecimalString(s string) string {
 }
 
 func (s *Server) handlePersonalExpenseSplit(w http.ResponseWriter, r *http.Request) {
-	body, _, ae := decodeJSONObject(r)
+	body, _, ae := decodeJSONObject(w, r)
 	if ae != nil {
 		writeAPIError(w, ae)
 		return

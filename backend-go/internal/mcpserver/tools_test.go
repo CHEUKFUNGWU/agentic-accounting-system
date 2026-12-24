@@ -607,6 +607,20 @@ func TestCreateVoucherGuards(t *testing.T) {
 	if _, err := call(t, d, "AUDITOR_READONLY", "create_voucher", good()); refusalCode(err) != CodeSODRoleViolation {
 		t.Fatalf("auditor create = %v, want %s", err, CodeSODRoleViolation)
 	}
+	// P6-CX-01 and P6-CX-02: non-numeric and over-precise amounts are
+	// refused with a line-numbered message, never rounded or answered as an
+	// internal error.
+	for _, amount := range []string{"NaN", "ten", "10.00001"} {
+		bad := good()
+		bad["lines"] = []any{
+			map[string]any{"account_code": "6100", "debit": amount, "credit": "0.0000"},
+			map[string]any{"account_code": "2110", "debit": "0.0000", "credit": amount},
+		}
+		_, err := call(t, d, "AP_CLERK", "create_voucher", bad)
+		if err == nil || !strings.HasPrefix(err.Error(), "第 1 行借方金額") {
+			t.Fatalf("amount %q = %v, want the line 1 amount refusal", amount, err)
+		}
+	}
 }
 
 // TestExceptionsFlow pins the human queue: raise → list (OPEN default,

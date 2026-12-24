@@ -71,7 +71,7 @@ func (s *Server) handleChart(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handlePutAccount(w http.ResponseWriter, r *http.Request) {
 	entity := chi.URLParam(r, "entityCode")
 	code := chi.URLParam(r, "accountCode")
-	body, _, ae := decodeJSONObject(r)
+	body, _, ae := decodeJSONObject(w, r)
 	if ae != nil {
 		writeAPIError(w, ae)
 		return

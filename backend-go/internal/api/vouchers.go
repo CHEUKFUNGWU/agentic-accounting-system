@@ -203,7 +203,7 @@ func validateVoucherCreateBody(body map[string]any, raw map[string]json.RawMessa
 }
 
 func (s *Server) handleCreateVoucher(w http.ResponseWriter, r *http.Request) {
-	body, raw, ae := decodeJSONObject(r)
+	body, raw, ae := decodeJSONObject(w, r)
 	if ae != nil {
 		writeAPIError(w, ae)
 		return
@@ -244,7 +244,7 @@ func (s *Server) handleCreateVoucher(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, 400, ledgerErrorMessage(err))
 		return
 	}
-	lines, err := voucher.ParseLines(rawLinesFromReqs(lineReqs))
+	lines, err := parseVoucherLines(rawLinesFromReqs(lineReqs))
 	if err != nil {
 		if ae := voucherErrorDetail(err); ae != nil {
 			writeAPIError(w, ae)
@@ -422,7 +422,7 @@ func validateUpdateBody(body map[string]any, raw map[string]json.RawMessage) (ma
 }
 
 func (s *Server) handleUpdateVoucher(w http.ResponseWriter, r *http.Request) {
-	body, raw, ae := decodeJSONObject(r)
+	body, raw, ae := decodeJSONObject(w, r)
 	if ae != nil {
 		writeAPIError(w, ae)
 		return
@@ -470,7 +470,7 @@ func (s *Server) handleUpdateVoucher(w http.ResponseWriter, r *http.Request) {
 		snapPutRaw(updated, "memo", strings.TrimSpace(memo))
 	}
 	if len(lineReqs) > 0 || func() bool { _, ok := updates["lines"]; return ok }() {
-		lines, err := voucher.ParseLines(rawLinesFromReqs(lineReqs))
+		lines, err := parseVoucherLines(rawLinesFromReqs(lineReqs))
 		if err != nil {
 			if ae := voucherErrorDetail(err); ae != nil {
 				writeAPIError(w, ae)
@@ -552,7 +552,7 @@ func validateActionBody(body map[string]any, raw map[string]json.RawMessage) (st
 }
 
 func (s *Server) handleSubmitVoucher(w http.ResponseWriter, r *http.Request) {
-	body, raw, ae := decodeJSONObject(r)
+	body, raw, ae := decodeJSONObject(w, r)
 	if ae != nil {
 		writeAPIError(w, ae)
 		return
@@ -676,7 +676,7 @@ func (s *Server) newReviewService() *app.ReviewService {
 }
 
 func (s *Server) handleApproveVoucher(w http.ResponseWriter, r *http.Request) {
-	body, raw, ae := decodeJSONObject(r)
+	body, raw, ae := decodeJSONObject(w, r)
 	if ae != nil {
 		writeAPIError(w, ae)
 		return
@@ -714,7 +714,7 @@ func (s *Server) handleApproveVoucher(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRejectVoucher(w http.ResponseWriter, r *http.Request) {
-	body, raw, ae := decodeJSONObject(r)
+	body, raw, ae := decodeJSONObject(w, r)
 	if ae != nil {
 		writeAPIError(w, ae)
 		return
@@ -753,7 +753,7 @@ func (s *Server) handleRejectVoucher(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleVoidVoucher(w http.ResponseWriter, r *http.Request) {
-	body, raw, ae := decodeJSONObject(r)
+	body, raw, ae := decodeJSONObject(w, r)
 	if ae != nil {
 		writeAPIError(w, ae)
 		return
@@ -801,7 +801,7 @@ func (s *Server) handleVoidVoucher(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleReverseVoucher(w http.ResponseWriter, r *http.Request) {
-	body, raw, ae := decodeJSONObject(r)
+	body, raw, ae := decodeJSONObject(w, r)
 	if ae != nil {
 		writeAPIError(w, ae)
 		return
@@ -1085,7 +1085,7 @@ func validateJournalReviewBody(body map[string]any, raw map[string]json.RawMessa
 }
 
 func (s *Server) handleReviewJournal(w http.ResponseWriter, r *http.Request) {
-	body, raw, ae := decodeJSONObject(r)
+	body, raw, ae := decodeJSONObject(w, r)
 	if ae != nil {
 		writeAPIError(w, ae)
 		return
