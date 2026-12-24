@@ -73,6 +73,21 @@ func (s *Store) TamperChain(ctx context.Context) error {
 	return nil
 }
 
+// FailLineInsert installs a trigger that aborts the insert of one posted
+// journal_lines row (B04's injected failure after an earlier line of the
+// same posting was written). The returned function removes it.
+func (s *Store) FailLineInsert(ctx context.Context, journalID string, lineNumber int) (func() error, error) {
+	if _, err := s.db.ExecContext(ctx, fmt.Sprintf(`CREATE TRIGGER b04_fail_line BEFORE INSERT ON journal_lines
+		WHEN NEW.journal_id = '%s' AND NEW.line_number = %d
+		BEGIN SELECT RAISE(ABORT, 'b04 injected failure'); END`, journalID, lineNumber)); err != nil {
+		return nil, fmt.Errorf("sqlite: install failing trigger: %w", err)
+	}
+	return func() error {
+		_, err := s.db.ExecContext(context.Background(), `DROP TRIGGER b04_fail_line`)
+		return err
+	}, nil
+}
+
 // SeedPrincipal inserts one principals row (the auth tables' bootstrap; the
 // 0008 shapes, booleans as ints).
 func (s *Store) SeedPrincipal(ctx context.Context, p store.Principal) error {

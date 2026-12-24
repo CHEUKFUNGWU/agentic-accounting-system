@@ -8,6 +8,25 @@ import (
 	"net/http"
 )
 
+// maxJSONBodyBytes caps every REST JSON body (P6-CX-03, owner decision of
+// 2026-12-24). Multipart uploads read their own path; the MCP surface keeps
+// its separate 64 MiB cap.
+const maxJSONBodyBytes = 1 << 20
+
+// readJSONBody reads a JSON request body up to maxJSONBodyBytes and answers
+// 413 past it.
+func readJSONBody(w http.ResponseWriter, r *http.Request) ([]byte, *apiError) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxJSONBodyBytes))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return nil, errDetail(http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE: request body exceeds 1 MiB.")
+		}
+		return nil, errDetail(http.StatusBadRequest, err.Error())
+	}
+	return body, nil
+}
+
 func validationEntry(loc []any, msg, typ string, input any, ctx map[string]any) map[string]any {
 	m := map[string]any{"loc": loc, "msg": msg, "type": typ, "input": input}
 	if ctx != nil {
@@ -19,10 +38,10 @@ func validationEntry(loc []any, msg, typ string, input any, ctx map[string]any) 
 // decodeJSONObject mirrors FastAPI/Pydantic's body object parsing closely
 // enough for the frozen contract: empty body, invalid JSON and non-object
 // values map to the same 422 detail shapes.
-func decodeJSONObject(r *http.Request) (map[string]any, map[string]json.RawMessage, *apiError) {
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		return nil, nil, errDetail(http.StatusBadRequest, err.Error())
+func decodeJSONObject(w http.ResponseWriter, r *http.Request) (map[string]any, map[string]json.RawMessage, *apiError) {
+	body, ae := readJSONBody(w, r)
+	if ae != nil {
+		return nil, nil, ae
 	}
 	if len(bytes.TrimSpace(body)) == 0 {
 		return nil, nil, errValidation([]any{validationEntry([]any{"body"}, "Field required", "missing", nil, nil)})
@@ -44,10 +63,10 @@ func decodeJSONObject(r *http.Request) (map[string]any, map[string]json.RawMessa
 	return obj, raw, nil
 }
 
-func decodeOptionalJSONObject(r *http.Request) (map[string]any, map[string]json.RawMessage, *apiError) {
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		return nil, nil, errDetail(http.StatusBadRequest, err.Error())
+func decodeOptionalJSONObject(w http.ResponseWriter, r *http.Request) (map[string]any, map[string]json.RawMessage, *apiError) {
+	body, ae := readJSONBody(w, r)
+	if ae != nil {
+		return nil, nil, ae
 	}
 	if len(bytes.TrimSpace(body)) == 0 {
 		return map[string]any{}, map[string]json.RawMessage{}, nil

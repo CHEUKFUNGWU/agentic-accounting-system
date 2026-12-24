@@ -66,7 +66,7 @@ func validateUUIDField(value any) *apiError {
 }
 
 func (s *Server) handleMonolithCommand(w http.ResponseWriter, r *http.Request) {
-	body, raw, ae := decodeJSONObject(r)
+	body, raw, ae := decodeJSONObject(w, r)
 	if ae != nil {
 		writeAPIError(w, ae)
 		return

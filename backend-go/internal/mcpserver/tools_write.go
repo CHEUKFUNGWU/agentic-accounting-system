@@ -202,7 +202,8 @@ func sortedBases() []string {
 	return sorted
 }
 
-// parseAndBalance runs vouchers.parse_lines + assert_balanced over the raw
+// parseAndBalance refuses non-numeric and over-precise amounts (P6-CX-01,
+// P6-CX-02), then runs vouchers.parse_lines + assert_balanced over the raw
 // payload lines; VoucherError refusals pass through as the reference's
 // user-facing text (ToolError(str(e))).
 func parseAndBalance(rawLines []map[string]json.RawMessage) ([]voucher.StoredLine, money.Money, money.Money, error) {
@@ -216,6 +217,9 @@ func parseAndBalance(rawLines []map[string]json.RawMessage) ([]voucher.StoredLin
 			Memo:         jsonStr(raw["memo"]),
 			Counterparty: jsonStr(raw["counterparty"]),
 		})
+	}
+	if err := voucher.ValidateLineAmounts(in); err != nil {
+		return nil, moneyZero(), moneyZero(), &ToolError{Message: err.Error()}
 	}
 	parsed, err := voucher.ParseLines(in)
 	if err != nil {

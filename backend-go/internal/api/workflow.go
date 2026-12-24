@@ -464,6 +464,15 @@ func rawLinesFromReqs(reqs []rawLineReq) []voucher.RawLine {
 	return out
 }
 
+// parseVoucherLines refuses non-numeric, out-of-range and over-precise
+// amounts (P6-CX-01, P6-CX-02) before running the reference's parse_lines.
+func parseVoucherLines(raw []voucher.RawLine) ([]voucher.StoredLine, error) {
+	if err := voucher.ValidateLineAmounts(raw); err != nil {
+		return nil, err
+	}
+	return voucher.ParseLines(raw)
+}
+
 func voucherErrorDetail(err error) *apiError {
 	if ve, ok := err.(*voucher.VoucherError); ok {
 		return errDetail(400, ve.Error())

@@ -34,7 +34,8 @@ type BackupResult struct {
 	Message      string `json:"message"`
 }
 
-// BackendHealth describes connectivity to the local Python accounting daemon.
+// BackendHealth describes connectivity to the local accounting daemon (the Go
+// aasd binary, which serves /api/v1 on 127.0.0.1:8000).
 type BackendHealth struct {
 	Connected    bool   `json:"connected"`
 	StatusCode   int    `json:"statusCode"`
@@ -142,7 +143,10 @@ func (d DesktopBridge) BackupDatabase() BackupResult {
 	}
 }
 
-// CheckBackendHealth verifies communication with the Python FastAPI / MCP service.
+// CheckBackendHealth verifies that the local aasd daemon answers. The probe
+// carries no session, so aasd's auth wall answers 401 UNAUTHENTICATED: that
+// still proves the daemon is up. Company-file details come back only when the
+// request is authenticated (200).
 func (d DesktopBridge) CheckBackendHealth() BackendHealth {
 	client := http.Client{Timeout: 2 * time.Second}
 	resp, err := client.Get("http://127.0.0.1:8000/api/v1/desktop/company-file")
@@ -156,11 +160,14 @@ func (d DesktopBridge) CheckBackendHealth() BackendHealth {
 	defer resp.Body.Close()
 
 	bodyBytes, _ := io.ReadAll(resp.Body)
-	return BackendHealth{
-		Connected:   resp.StatusCode == 200,
-		StatusCode:  resp.StatusCode,
-		CompanyFile: string(bodyBytes),
+	health := BackendHealth{
+		Connected:  resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusUnauthorized,
+		StatusCode: resp.StatusCode,
 	}
+	if resp.StatusCode == http.StatusOK {
+		health.CompanyFile = string(bodyBytes)
+	}
+	return health
 }
 
 func main() {
