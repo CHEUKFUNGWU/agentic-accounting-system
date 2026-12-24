@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,12 +18,20 @@ import (
 const authUsage = `usage:
   aasd auth create-user <principal-key> -position <POSITION> [-name <display name>] [store flags]
   aasd auth reset-password <principal-key> -reason <text> [store flags]
+  aasd auth create-agent <principal-key> -position <POSITION> [-name <display name>] [store flags]
+  aasd auth issue-key <principal-key> [-days 1-90, default 90] [store flags]
+  aasd auth revoke-key <credential-id> -reason <text> [store flags]
+  aasd auth suspend <principal-key> -reason <text> [store flags]
+  aasd auth terminate-sessions <principal-key> -reason <text> [store flags]
 
 create-user gives a human login its first password. A fresh install seeds
 its human principals (for example cpa-griffin, founder-director-01) without
 a password, so run create-user once for each person who signs in from the
 browser. reset-password replaces an existing password and signs that person
-out everywhere.
+out everywhere. create-agent adds an agent with no key; issue-key prints a
+new aas1. key once (store it in the agent's secret store) and its credential
+ID; revoke-key takes that credential ID. suspend disables a person's or an
+agent's sessions and keys; terminate-sessions only signs a person out.
 
 The password is never taken from the command line: it is read from the
 terminal with echo off (12–256 characters, asked twice). When standard input
@@ -72,8 +81,8 @@ func askNewPassword(read passwordSource, prompt string) (string, error) {
 	return first, nil
 }
 
-// runAuth is the local, trusted-operator account command (the reference's
-// backend/app/auth_cli.py password paths). It opens the same store the
+// runAuth is the local, trusted-operator account command (the Go port of the
+// reference's backend/app/auth_cli.py). It opens the same store the
 // server would, migrates it and seeds a fresh install first, so the seeded
 // human principals exist before their first password is set.
 func runAuth(ctx context.Context, args []string, read passwordSource, out io.Writer, now time.Time) error {
@@ -90,9 +99,10 @@ func runAuth(ctx context.Context, args []string, read passwordSource, out io.Wri
 	fs.SetOutput(out)
 	fs.Usage = func() { fmt.Fprint(out, authUsage) }
 	cfg := storeFlags(fs)
-	position := fs.String("position", "", "position id (create-user)")
-	name := fs.String("name", "", "display name (create-user; defaults to the key)")
-	reason := fs.String("reason", "", "why the password is reset (reset-password)")
+	position := fs.String("position", "", "position id (create-user, create-agent)")
+	name := fs.String("name", "", "display name (create-user, create-agent; defaults to the key)")
+	reason := fs.String("reason", "", "why (reset-password, revoke-key, suspend, terminate-sessions)")
+	days := fs.Int("days", 90, "key lifetime in days, 1-90 (issue-key)")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
@@ -104,16 +114,17 @@ func runAuth(ctx context.Context, args []string, read passwordSource, out io.Wri
 		return errors.New("missing principal key")
 	}
 	switch action {
-	case "create-user":
+	case "create-user", "create-agent":
 		if *position == "" {
 			fmt.Fprint(out, authUsage)
-			return errors.New("create-user needs -position")
+			return fmt.Errorf("%s needs -position", action)
 		}
-	case "reset-password":
+	case "reset-password", "revoke-key", "suspend", "terminate-sessions":
 		if *reason == "" {
 			fmt.Fprint(out, authUsage)
-			return errors.New("reset-password needs -reason")
+			return fmt.Errorf("%s needs -reason", action)
 		}
+	case "issue-key":
 	default:
 		fmt.Fprint(out, authUsage)
 		return fmt.Errorf("unknown action %q", action)
@@ -144,6 +155,33 @@ func runAuth(ctx context.Context, args []string, read passwordSource, out io.Wri
 			return err
 		}
 		if err := app.ResetPassword(ctx, opened.store, key, *reason, password, now.Unix()); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "Done. The change takes effect on the next request.")
+	case "create-agent":
+		if _, err := app.CreateAgent(ctx, opened.store, key, *name, *position, now.Unix()); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "Agent account created. Issue a separate API key to connect it.")
+	case "issue-key":
+		credID, token, err := app.IssueKey(ctx, opened.store, key, *days, now.Unix())
+		if err != nil {
+			return err
+		}
+		line, _ := json.Marshal(map[string]string{"credentialId": credID, "token": token})
+		fmt.Fprintln(out, string(line))
+		fmt.Fprintln(out, "Store this key securely. It will not be displayed again.")
+	case "revoke-key", "suspend", "terminate-sessions":
+		var err error
+		switch action {
+		case "revoke-key":
+			err = app.RevokeKey(ctx, opened.store, key, *reason, now.Unix())
+		case "suspend":
+			err = app.Suspend(ctx, opened.store, key, *reason, now.Unix())
+		default:
+			err = app.TerminateSessions(ctx, opened.store, key, *reason, now.Unix())
+		}
+		if err != nil {
 			return err
 		}
 		fmt.Fprintln(out, "Done. The change takes effect on the next request.")
