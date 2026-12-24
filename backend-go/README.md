@@ -46,6 +46,27 @@ internal/
   fixture/            golden-fixture harness + divergence registry
 ```
 
+## Running and the first sign-in
+
+`go run ./cmd/aasd` serves `/api/v1` and `/mcp/<role>` on `127.0.0.1:8000`
+(`-addr`, `-data-dir`, `-db`, `-database-url`, `-evidence-dir`). A fresh
+install seeds its human principals (`cpa-griffin`, `founder-director-01`)
+without a password, so nobody can sign in until the local operator issues
+the first one:
+
+```sh
+go run ./cmd/aasd auth create-user cpa-griffin -position CPA_ADVISOR
+go run ./cmd/aasd auth reset-password cpa-griffin -reason "forgotten"
+```
+
+This is the Go port of the reference's `backend/app/auth_cli.py` password
+paths. Pass the same store flags as the server. The password is read from
+the terminal with echo off (12–256 characters, asked twice), never from the
+command line; with piped input the first two lines are the password and its
+confirmation. `create-user` refuses an identity that already has a password
+or a different position or kind; `reset-password` revokes every session of
+that person and records a `PASSWORD_RESET` auth event with the reason.
+
 ## Migrations
 
 The goose set is one shared history per dialect; `migrations/README.md` is

@@ -56,55 +56,107 @@ func envOr(key, fallback string) string {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "auth" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := runAuth(ctx, os.Args[2:], terminalPasswords(os.Stdin, os.Stderr), os.Stdout, time.Now()); err != nil {
+			fmt.Fprintln(os.Stderr, "aasd auth:", strings.TrimPrefix(err.Error(), app.ErrOperatorInput.Error()+": "))
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		log.Fatalf("aasd: %v", err)
 	}
 }
 
-func run() error {
-	addr := flag.String("addr", envOr("AASD_ADDR", "127.0.0.1:8000"), "listen address")
-	dataDir := flag.String("data-dir", defaultDataDir(), "local data directory (SQLite ledger and evidence attachments)")
-	dbPath := flag.String("db", envOr("AAS_DB_PATH", ""), "SQLite database path (default <data-dir>/ledger.db)")
-	databaseURL := flag.String("database-url", os.Getenv("DATABASE_URL"), "PostgreSQL DSN (postgres://...); SQLite when empty")
-	evidenceDir := flag.String("evidence-dir", "", "attachments root (default <data-dir>/attachments)")
-	flag.Parse()
+// storeConfig is the store selection shared by the server and the auth
+// subcommand.
+type storeConfig struct {
+	dataDir, dbPath, databaseURL, evidenceDir *string
+}
 
-	if err := os.MkdirAll(*dataDir, 0o755); err != nil {
-		return fmt.Errorf("data dir: %w", err)
+func storeFlags(fs *flag.FlagSet) storeConfig {
+	return storeConfig{
+		dataDir:     fs.String("data-dir", defaultDataDir(), "local data directory (SQLite ledger and evidence attachments)"),
+		dbPath:      fs.String("db", envOr("AAS_DB_PATH", ""), "SQLite database path (default <data-dir>/ledger.db)"),
+		databaseURL: fs.String("database-url", os.Getenv("DATABASE_URL"), "PostgreSQL DSN (postgres://...); SQLite when empty"),
+		evidenceDir: fs.String("evidence-dir", "", "attachments root (default <data-dir>/attachments)"),
 	}
-	evidence := *evidenceDir
+}
+
+type openedStore struct {
+	store    store.Store
+	sqliteDB string
+	evidence string
+	dataDir  string
+}
+
+// openStore creates the data directories, opens SQLite or PostgreSQL and
+// applies the migrations.
+func openStore(ctx context.Context, cfg storeConfig) (openedStore, error) {
+	if err := os.MkdirAll(*cfg.dataDir, 0o755); err != nil {
+		return openedStore{}, fmt.Errorf("data dir: %w", err)
+	}
+	evidence := *cfg.evidenceDir
 	if evidence == "" {
-		evidence = filepath.Join(*dataDir, "attachments")
+		evidence = filepath.Join(*cfg.dataDir, "attachments")
 	}
 	if err := os.MkdirAll(evidence, 0o755); err != nil {
-		return fmt.Errorf("evidence dir: %w", err)
+		return openedStore{}, fmt.Errorf("evidence dir: %w", err)
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	var (
 		st       store.Store
 		sqliteDB string
 		err      error
 	)
-	if strings.HasPrefix(*databaseURL, "postgres://") || strings.HasPrefix(*databaseURL, "postgresql://") {
-		st, err = pgx.New(*databaseURL, pgx.Options{EvidenceDir: evidence})
+	if strings.HasPrefix(*cfg.databaseURL, "postgres://") || strings.HasPrefix(*cfg.databaseURL, "postgresql://") {
+		st, err = pgx.New(*cfg.databaseURL, pgx.Options{EvidenceDir: evidence})
 	} else {
-		sqliteDB = *dbPath
+		sqliteDB = *cfg.dbPath
 		if sqliteDB == "" {
-			sqliteDB = filepath.Join(*dataDir, "ledger.db")
+			sqliteDB = filepath.Join(*cfg.dataDir, "ledger.db")
 		}
 		st, err = sqlite.New(sqliteDB, sqlite.Options{EvidenceDir: evidence})
 	}
 	if err != nil {
-		return fmt.Errorf("open store: %w", err)
+		return openedStore{}, fmt.Errorf("open store: %w", err)
 	}
+	if err := st.Migrate(ctx); err != nil {
+		st.Close()
+		return openedStore{}, fmt.Errorf("migrate: %w", err)
+	}
+	return openedStore{store: st, sqliteDB: sqliteDB, evidence: evidence, dataDir: *cfg.dataDir}, nil
+}
+
+// ensureSeeded seeds a fresh install (no AU-OPC-01 entity yet).
+func ensureSeeded(ctx context.Context, st store.Store, now time.Time) error {
+	if _, err := st.Entity(ctx, "AU-OPC-01"); err != nil {
+		if store.KindOf(err) != store.KindEntityNotFound {
+			return fmt.Errorf("probe seed: %w", err)
+		}
+		if err := app.Seed(ctx, st, now); err != nil {
+			return fmt.Errorf("seed: %w", err)
+		}
+	}
+	return nil
+}
+
+func run() error {
+	addr := flag.String("addr", envOr("AASD_ADDR", "127.0.0.1:8000"), "listen address")
+	cfg := storeFlags(flag.CommandLine)
+	flag.Parse()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	opened, err := openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	st, sqliteDB, evidence := opened.store, opened.sqliteDB, opened.evidence
 	defer st.Close()
 
-	if err := st.Migrate(ctx); err != nil {
-		return fmt.Errorf("migrate: %w", err)
-	}
 	orch := orchestrator.New(st, orchestrator.Options{Now: func() time.Time { return time.Now().UTC() }})
 	apiDeps := &api.Dependencies{
 		Store: st, EvidenceRoot: evidence, DBPath: sqliteDB, Orchestrator: orch,
@@ -115,14 +167,8 @@ func run() error {
 	if err := apiServer.HydrateJournals(ctx); err != nil {
 		return fmt.Errorf("hydrate journals: %w", err)
 	}
-	now := time.Now().UTC()
-	if _, err := st.Entity(ctx, "AU-OPC-01"); err != nil {
-		if store.KindOf(err) != store.KindEntityNotFound {
-			return fmt.Errorf("probe seed: %w", err)
-		}
-		if err := app.Seed(ctx, st, now); err != nil {
-			return fmt.Errorf("seed: %w", err)
-		}
+	if err := ensureSeeded(ctx, st, time.Now().UTC()); err != nil {
+		return err
 	}
 	apiHandler := apiServer.Handler()
 
@@ -158,7 +204,7 @@ func run() error {
 	}
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("aasd listening on http://%s (data=%s)", *addr, *dataDir)
+		log.Printf("aasd listening on http://%s (data=%s)", *addr, opened.dataDir)
 		errCh <- srv.ListenAndServe()
 	}()
 	select {

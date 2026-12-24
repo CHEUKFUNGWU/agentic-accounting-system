@@ -69,3 +69,22 @@ The "前端 build:web 後完成完整操作流程" gate stays UNVERIFIED until `
 Observation for the owner: a fresh `aasd` seeds human principals (`cpa-griffin`, `founder-director-01`) with no password, and `aasd` has no flag or command to set the first one, so nobody can sign in to a fresh install from the browser. The run above set a test password directly in its throwaway database. How the first password is issued is an owner decision and is not changed here.
 
 The "前端 build:web 後完成完整操作流程" gate is now verified at the build and HTTP-flow level; a real browser session is still outstanding.
+
+## Follow-up run 3 (2026-12-24): first password on a fresh install
+
+Run 2's observation (a fresh `aasd` seeds `cpa-griffin` and `founder-director-01` with no password and offers no way to set one) was decided by the owner on 2026-12-24: add a way to set the first password. The real-browser session is recorded as unverified by the same owner decision.
+
+Design: port the reference's `backend/app/auth_cli.py` password paths rather than invent a new one. The reference issues the first password with `auth_cli create-user` on an existing seeded human; the Go port had the store commands (`ProvisionPrincipal`, `ResetPrincipalSecret`, `TerminateSessions`, `AppendAuthEvent`) but no operator entry point.
+
+- `aasd auth create-user <key> -position <POSITION> [-name …]` and `aasd auth reset-password <key> -reason …`, with the server's store flags. The command opens, migrates and (on a fresh install) seeds the same store as the server, so the seeded humans exist before enrollment.
+- Rules from the reference: 12–256 character passwords asked twice; an existing identity keeps its position and kind, and a second password is refused ("use reset-password"); reset revokes every session and appends `PASSWORD_RESET` with the reason. Passwords are never command-line arguments; the terminal read turns echo off (termios through the existing `golang.org/x/sys` dependency, now direct; no new module).
+- No network bootstrap endpoint was added: first enrollment stays a local-operator action, so no unauthenticated request can claim an account.
+- Logic in `internal/app/authcli.go`; terminal glue in `cmd/aasd/auth.go`; store opening and seeding shared by the server and the command (`openStore`, `ensureSeeded`).
+
+| Check | Result |
+| --- | --- |
+| `cmd/aasd` tests (`auth_test.go`) | PASS: login refused before enrollment; create-user then login 200 and workspace 200; refusals (missing/unknown position, mismatch, short, agent seed, position change, second password) leave no password; reset-password needs a reason, refuses agents and unenrolled humans, revokes the old session, old password 401, new 200, `PRINCIPAL_PROVISIONED` and `PASSWORD_RESET` events present; piped input; PostgreSQL create-user + login |
+| Built binary | `aasd auth create-user` through a pseudo-terminal: prompts shown, password not echoed; then `aasd` serves and `/auth/login` returns 200 |
+| Standing gate | `gofmt -l .` empty; `go vet ./...` PASS; `go test ./... -count=1` PASS on SQLite and on local PostgreSQL |
+
+Residual: reset-password runs its three store writes (secret, sessions, audit event) as three calls, where the reference commits them in one transaction; a failure after the first write is reported with what already changed. The other `auth_cli.py` actions (`create-agent`, `issue-key`, `revoke-key`, `suspend`, `terminate-sessions`) are not ported here.
