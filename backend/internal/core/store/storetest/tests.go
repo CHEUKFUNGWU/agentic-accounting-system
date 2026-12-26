@@ -992,8 +992,26 @@ func testBackupRestore(t *testing.T, newStore func(t *testing.T) store.Store) {
 		DBFile:      filepath.Join(t.TempDir(), "broken.db"),
 		EvidenceDir: filepath.Join(t.TempDir(), "broken-attachments"),
 	}
+	// The target is untouched by a failed verification (review P2-12): it is
+	// verified in a staging copy before anything at the target changes.
+	if err := os.WriteFile(brokenTarget.DBFile, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.Restore(ctx, store.BackupRef{DBFile: report.DBFile, EvidenceDir: t.TempDir()}, brokenTarget); err == nil {
 		t.Fatal("restore accepted a backup whose evidence set is empty")
+	}
+	if got, err := os.ReadFile(brokenTarget.DBFile); err != nil || string(got) != "keep" {
+		t.Fatalf("target after a failed restore changed (%d bytes, %v); want it untouched", len(got), err)
+	}
+	// A restore leaves no stale write-ahead log beside the restored file.
+	if err := os.WriteFile(restoreTarget.DBFile+"-wal", []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Restore(ctx, store.BackupRef{DBFile: report.DBFile, EvidenceDir: report.EvidenceDir}, restoreTarget); err != nil {
+		t.Fatalf("second restore: %v", err)
+	}
+	if _, err := os.Stat(restoreTarget.DBFile + "-wal"); !os.IsNotExist(err) {
+		t.Fatalf("stale -wal after restore: %v", err)
 	}
 }
 
