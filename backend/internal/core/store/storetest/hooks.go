@@ -76,6 +76,7 @@ func RunSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 	t.Run("ReceiptsIdempotent", func(t *testing.T) { testReceipts(t, newStore) })
 	t.Run("AuditAppendQuery", func(t *testing.T) { testAudit(t, newStore) })
 	t.Run("ExceptionsQueue", func(t *testing.T) { testExceptions(t, newStore) })
+	t.Run("ResolveMissAuditsNothing", func(t *testing.T) { testResolveMissAuditsNothing(t, newStore) })
 	t.Run("AuthLookups", func(t *testing.T) { testAuthLookups(t, newStore) })
 	t.Run("BackupRestoreRoundTrip", func(t *testing.T) { testBackupRestore(t, newStore) })
 	t.Run("B04FailureMidPostingRollsBack", func(t *testing.T) { testB04FailureMidPosting(t, newStore) })

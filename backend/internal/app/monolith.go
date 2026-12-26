@@ -2070,6 +2070,11 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 		// allocations against it and settle them with the posting (P0-1).
 		allocations, err := validateControlAllocations(state, lines)
 		if err != nil {
+			// A draft saved before the P0-1 fix lost its allocations; say
+			// how to recover instead of leaving it stuck.
+			if strings.Contains(err.Error(), "allocate to the document") {
+				return wsErr(err.Error() + " This draft was saved without its allocation and cannot be posted; draft the entry again.")
+			}
 			return err
 		}
 		entry, err := s.appendEntry(state, nil, record["memo"], record["reference"], lines, record["date"], source, "Posted", attachments)

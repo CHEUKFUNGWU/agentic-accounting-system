@@ -178,10 +178,10 @@ func GeneratePack(in PackInput) (*Pack, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The pack's own consistency proofs read the pack's trial-balance-delta
-	// cash flow's computed_ending_cash, not the transaction-level statement;
-	// one derivation builds both, mirroring the reference's single
-	// computed_ending_cash.
+	// The pack's consistency proofs read computed_ending_cash from the cash
+	// flow statement built here: the ledger-based statement when the caller
+	// passes CashFlow (every production caller, REQ-0035 review P1-11), the
+	// trial-balance-delta derivation otherwise.
 	var cf *CashFlowStatementReport
 	if in.CashFlow != nil {
 		cf, err = CashFlowStatement(in.CashFlow.Chart, in.CashFlow.Lines, in.CashFlow.Start, in.CashFlow.End, in.Period, in.Currency)

@@ -281,7 +281,15 @@ func (s *Server) handleCashFlowBreakdown(w http.ResponseWriter, r *http.Request)
 	// gross of every noncash line of a cash entry, and an account without a
 	// mapped category refuses the report instead of landing in OTHER
 	// (REQ-0035 review P1-11, BL-18).
-	flows, err := reporting.ClassifyCashFlows(chart, lines, report.PeriodStart, report.PeriodEnd)
+	// Classify the same lines the movement counts: this entity's lines of
+	// this period, so the two tie and an old period's line cannot refuse
+	// this one.
+	periodLines, err := ledger.FilterLines(lines, ledger.LineQuery{EntityCode: entity, PeriodCode: period})
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	flows, err := reporting.ClassifyCashFlows(chart, periodLines, report.PeriodStart, report.PeriodEnd)
 	if err != nil {
 		writeDetail(w, http.StatusBadRequest, ledgerErrorMessage(err))
 		return

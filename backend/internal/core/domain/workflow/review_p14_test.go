@@ -42,3 +42,24 @@ func TestReviewP14BankExceptionNeedsTheCounterparty(t *testing.T) {
 		t.Fatalf("collection = %+v, %v; want collect INV-9018", res, err)
 	}
 }
+
+// The counterparty match works on whole words: a short vendor name inside a
+// longer word, or a reference that is the prefix of another, is no match.
+func TestReviewP14CounterpartyMatchesWholeWords(t *testing.T) {
+	for _, tc := range []struct {
+		item             BankItem
+		party, reference string
+		want             bool
+	}{
+		{BankItem{Counterparty: "PALACE CATERING"}, "Ace Pty Ltd", "", false},
+		{BankItem{Counterparty: "ACE PTY LTD SYDNEY"}, "Ace Pty Ltd", "", true},
+		{BankItem{Counterparty: "Payment", Description: "INV-12"}, "Other", "INV-1", false},
+		{BankItem{Counterparty: "Payment", Description: "paid INV-1 thanks"}, "Other", "INV-1", true},
+		{BankItem{Counterparty: "Payment", BankReference: "INV1"}, "Other", "INV-1", true},
+		{BankItem{Counterparty: "Northwind Traders"}, "Northwind Pty Ltd", "", true},
+	} {
+		if got := CounterpartyMatches(tc.item, tc.party, tc.reference); got != tc.want {
+			t.Errorf("CounterpartyMatches(%+v, %q, %q) = %v, want %v", tc.item, tc.party, tc.reference, got, tc.want)
+		}
+	}
+}

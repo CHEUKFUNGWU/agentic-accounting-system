@@ -23,6 +23,22 @@ Every fix has a test that fails on `main` and passes on this branch. The full su
 | P1-12 Monolith findings untested on REST | BL-11, BL-32 and BL-35 pinned on the Monolith REST surface | `TestReviewP112MonolithFindingsOnTheRESTSurface` |
 | P1-13 no entity isolation | Agents are held to `AU-OPC-01` on MCP and REST: another entity in a path, query or body is refused (`ENTITY_OUT_OF_SCOPE`), unfiltered lists are narrowed, and records addressed by id must belong to it. People keep access to every entity | `TestReviewP113ToolsStayInTheDefaultEntity`, `TestReviewP113AgentsStayInTheirEntity` |
 
+## Self-review
+
+A review of the pull request on three axes (spec, standards, controls) found eight issues. Fixed:
+
+- P1-4's counterparty match compared characters, so `ACE` matched `PALACE` and `INV-1` matched `INV-12`. It now compares whole words (`TestReviewP14CounterpartyMatchesWholeWords`).
+- A resolve that found no exception still committed its audit row as OK. The row now commits only with a resolve that happened (storetest `ResolveMissAuditsNothing`, both adapters).
+- The cash flow breakdown classified the entity's whole history while its movement counted the period; it now classifies the period's lines only. The review's failure scenario (a line whose date does not match its period) is already refused by the line filter, so no failing test could be written for it.
+- A Monolith draft saved before the P0-1 fix has no allocation and cannot be posted; its refusal now says to draft the entry again. There is no live deployment, so no such drafts are expected.
+- The REST submit gate counted a missing confidence score as 1; it now counts it as 0, as at review. Vouchers created through REST always carry a score, so this has no failing test.
+- A stale comment on the pack's cash flow statement.
+
+Not changed:
+
+- The cash flow classification matches a compound entry's cash to its counterpart lines in line order (the BL-18 design). An entry that nets receipts and payments into one cash line cannot be attributed exactly; see the P1-11 note below.
+- `bank.exception` has no override for a fee that equals an open document's amount by chance; the movement is settled by hand. Left fail-closed.
+
 ## Golden fixtures
 
 Fixtures are frozen recordings of the deleted Python reference. A fix that changes one recorded value re-baselines that value in place; a fix that changes a whole flow registers an expected divergence in `backend/fixtures/divergences.yaml`.

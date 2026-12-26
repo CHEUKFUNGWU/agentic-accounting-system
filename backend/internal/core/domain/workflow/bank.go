@@ -240,18 +240,54 @@ func partyWords(s string) []string {
 func normalizeParty(s string) string { return strings.Join(partyWords(s), "") }
 
 // CounterpartyMatches reports whether a bank movement names a document's
-// party: the normalized names contain one another or start with the same
-// distinctive word, or the movement's bank reference or description carries
-// the document reference.
+// party: one name's words appear as whole words, in order, in the other, or
+// both start with the same distinctive word, or the movement's bank
+// reference or description carries the document reference as whole words.
+// Matching whole words keeps "ACE" from matching "PALACE" and "INV-1" from
+// matching "INV-12".
 func CounterpartyMatches(item BankItem, party, reference string) bool {
 	bankWords, docWords := partyWords(item.Counterparty), partyWords(party)
-	bank, doc := strings.Join(bankWords, ""), strings.Join(docWords, "")
-	if len(bank) >= 3 && len(doc) >= 3 && (strings.Contains(bank, doc) || strings.Contains(doc, bank)) {
+	if len(strings.Join(bankWords, "")) >= 3 && len(strings.Join(docWords, "")) >= 3 &&
+		(containsWords(bankWords, docWords) || containsWords(docWords, bankWords)) {
 		return true
 	}
 	if len(bankWords) > 0 && len(docWords) > 0 && len(bankWords[0]) >= 4 && bankWords[0] == docWords[0] {
 		return true
 	}
-	ref := normalizeParty(reference)
-	return len(ref) >= 4 && strings.Contains(normalizeParty(item.BankReference+" "+item.Description), ref)
+	refWords := partyWords(reference)
+	if len(strings.Join(refWords, "")) < 4 {
+		return false
+	}
+	textWords := partyWords(item.BankReference + " " + item.Description)
+	if containsWords(textWords, refWords) {
+		return true
+	}
+	joined := strings.Join(refWords, "")
+	for _, w := range textWords {
+		if w == joined {
+			return true
+		}
+	}
+	return false
+}
+
+// containsWords reports whether needle appears in hay as a run of whole
+// words.
+func containsWords(hay, needle []string) bool {
+	if len(needle) == 0 || len(needle) > len(hay) {
+		return false
+	}
+	for i := 0; i+len(needle) <= len(hay); i++ {
+		match := true
+		for j, w := range needle {
+			if hay[i+j] != w {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
 }

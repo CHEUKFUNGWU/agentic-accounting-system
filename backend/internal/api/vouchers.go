@@ -623,9 +623,10 @@ func (s *Server) handleSubmitVoucher(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, 400, "EVIDENCE_REQUIRED_VIOLATION: 提交複核前必須附上至少一張原始單據。")
 		return
 	}
+	// A missing score counts as no confidence, as at review (P1-5).
 	confStr := snapStr(snap, "ai_confidence_score")
 	if confStr == "" {
-		confStr = "1.0000"
+		confStr = "0.0000"
 	}
 	confidence, err := money.Parse(confStr)
 	if err != nil {

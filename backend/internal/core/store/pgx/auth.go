@@ -105,9 +105,6 @@ func (s *Store) ResolveException(ctx context.Context, cmd store.ResolveException
 	var out store.Exception
 	found := false
 	err = withWrite(ctx, s, func(tx *writeTx) error {
-		if err := appendAuditTx(tx, cmd.Audit); err != nil {
-			return err
-		}
 		res, err := tx.exec(`UPDATE exceptions_log SET status = 'RESOLVED',
 			resolved_by_principal_key = ?, resolution_note = ?, resolved_at = ?
 			WHERE exception_id = ?`, cmd.ResolvedByPrincipalKey, cmd.Note, resolvedAt, cmd.ExceptionID)
@@ -120,6 +117,11 @@ func (s *Store) ResolveException(ctx context.Context, cmd store.ResolveException
 		}
 		if n == 0 {
 			return nil // the reference's resolve_exception returns False
+		}
+		// The audit row commits only with a resolve that happened, so a miss
+		// leaves the REFUSED row alone.
+		if err := appendAuditTx(tx, cmd.Audit); err != nil {
+			return err
 		}
 		found = true
 		e, err := store.ScanException(tx.queryRow(`SELECT `+exceptionSelect()+`

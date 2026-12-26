@@ -1349,3 +1349,26 @@ func testB04FailureMidPosting(t *testing.T, newStore func(t *testing.T) store.St
 		t.Fatalf("ledger lines after recovery = %d, want 2", len(lines))
 	}
 }
+
+// testResolveMissAuditsNothing: a resolve that finds no exception commits no
+// audit row, so a tool's REFUSED row is never paired with an OK one (review
+// P1-8).
+func testResolveMissAuditsNothing(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, _ := open(t, newStore)
+	_, found, err := st.ResolveException(ctx, store.ResolveExceptionCommand{
+		ExceptionID: "exc-missing", ResolvedByPrincipalKey: "p", Note: "n", At: "2026-10-12T08:00:00+00:00",
+		Audit: &store.AuditRecord{LogID: "log-resolve-miss", Position: "FINANCE_MANAGER", PrincipalKey: "p",
+			Tool: "resolve_exception", Outcome: "OK", ParamsJSON: "{}", DocumentSHA256s: "[]", CreatedAt: "2026-10-12T08:00:00+00:00"},
+	})
+	if err != nil || found {
+		t.Fatalf("resolve of a missing exception = found %v, err %v", found, err)
+	}
+	rows, err := st.AuditLogs(ctx, store.AuditQuery{Tool: "resolve_exception"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("a resolve that found nothing left audit rows %+v", rows)
+	}
+}
