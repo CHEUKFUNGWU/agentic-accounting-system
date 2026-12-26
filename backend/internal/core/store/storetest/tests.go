@@ -367,18 +367,16 @@ func testReversalAtomic(t *testing.T, newStore func(t *testing.T) store.Store) {
 	if want := intOf(t, postRes.Voucher["revision"]) + 1; intOf(t, orig["revision"]) != want {
 		t.Fatalf("original revision = %d, want %d", intOf(t, orig["revision"]), want)
 	}
-	// The chain itself is intact (block 2 chains on the original's hash,
-	// asserted above). The frozen verifier's report after a reversal is
-	// pinned too: verify_hash_chain filters to status POSTED, so the
-	// excluded original makes it report the chain broken at the reversal —
-	// exactly what the frozen Python rule does. Parity, not a defect to
-	// silently fix here.
+	// The chain stays verifiable after a reversal: the verifier reads
+	// REVERSED entries too, in block order, as the allocator chains them
+	// (REQ-0035 review P2-1; the frozen verifier read POSTED only and
+	// reported the chain broken here).
 	rep, err := st.VerifyChain(ctx, "E1")
 	if err != nil {
 		t.Fatalf("verify: %v", err)
 	}
-	if rep.Valid {
-		t.Fatalf("frozen verifier reported %+v; want the POSTED-only filter's broken report", rep)
+	if !rep.Valid || rep.VerifiedBlocksCount != 2 {
+		t.Fatalf("chain after a reversal = %+v, want valid with 2 blocks", rep)
 	}
 
 	// A second reversal of the same original refuses (BL-03 uniqueness).

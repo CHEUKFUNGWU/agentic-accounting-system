@@ -946,7 +946,8 @@ func ensurePeriod(tx *writeTx, entityCode, periodCode, at string) error {
 func (s *Store) VerifyChain(ctx context.Context, entityCode string) (positions.ChainReport, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT status, entry_hash, prev_entry_hash,
 		created_at, journal_id, entity_code, accounting_date, total_debit,
-		total_credit, created_by_principal_id, approved_by_principal_id, lines_json
+		total_credit, created_by_principal_id, approved_by_principal_id, lines_json,
+		block_index
 		FROM journal_entries WHERE entity_code = ?`, entityCode)
 	if err != nil {
 		return positions.ChainReport{}, fmt.Errorf("sqlite: chain read: %w", err)
@@ -957,13 +958,15 @@ func (s *Store) VerifyChain(ctx context.Context, entityCode string) (positions.C
 		var r positions.JournalRecord
 		var status, createdAt, approvedBy sql.NullString
 		var linesJSON string
+		var blockIndex sql.NullInt64
 		if err := rows.Scan(&status, &r.EntryHash, &r.PrevEntryHash, &createdAt,
 			&r.JournalID, &r.EntityCode, &r.AccountingDate, &r.TotalDebit,
-			&r.TotalCredit, &r.CreatedByPrincipalID, &approvedBy, &linesJSON); err != nil {
+			&r.TotalCredit, &r.CreatedByPrincipalID, &approvedBy, &linesJSON, &blockIndex); err != nil {
 			return positions.ChainReport{}, fmt.Errorf("sqlite: chain scan: %w", err)
 		}
 		r.Status = status.String
 		r.CreatedAt = createdAt.String
+		r.BlockIndex = blockIndex.Int64
 		if approvedBy.Valid {
 			r.ApprovedByPrincipalID = approvedBy.String
 		}
