@@ -676,12 +676,12 @@
       "gl_balance": "-36200.0000",
       "items": [
        {
-        "amount": "165000.0000",
+        "amount": "150000.0000",
         "item": "G1 Total Sales (incl. GST)",
         "note": "AU Statutory Return Box"
        },
        {
-        "amount": "15000.0000",
+        "amount": "0.0000",
         "item": "1A GST on Sales (Output GST)",
         "note": "AU Statutory Return Box"
        },
@@ -804,9 +804,9 @@
     "statutory_tax_schedule": {
      "ending_cash_balance": "162500.0000",
      "filing_boxes": {
-      "1A GST on Sales (Output GST)": "15000.0000",
+      "1A GST on Sales (Output GST)": "0.0000",
       "1B GST Credits on Purchases (Input GST)": "<tax-credit>",
-      "G1 Total Sales (incl. GST)": "165000.0000",
+      "G1 Total Sales (incl. GST)": "150000.0000",
       "PAYG Income Tax Provision": "11200.0000"
      },
      "jurisdiction": "AU",
@@ -1686,7 +1686,7 @@
         "note": "CN Statutory Return Box"
        },
        {
-        "amount": "25000.0000",
+        "amount": "0.0000",
         "item": "本期銷項稅額 / 應納增值稅",
         "note": "CN Statutory Return Box"
        },
@@ -1809,7 +1809,7 @@
     "statutory_tax_schedule": {
      "ending_cash_balance": "162500.0000",
      "filing_boxes": {
-      "本期銷項稅額 / 應納增值稅": "25000.0000",
+      "本期銷項稅額 / 應納增值稅": "0.0000",
       "本期預提企業所得稅 (CIT)": "11200.0000",
       "第1欄 應稅貨物及勞務銷售額": "150000.0000",
       "金稅四期已勾稽進項稅額": "<tax-credit>"
@@ -3696,7 +3696,7 @@
         "note": "SG Statutory Return Box"
        },
        {
-        "amount": "25000.0000",
+        "amount": "0.0000",
         "item": "Box 6 Output Tax Due (9% GST)",
         "note": "SG Statutory Return Box"
        },
@@ -3820,7 +3820,7 @@
      "ending_cash_balance": "162500.0000",
      "filing_boxes": {
       "Box 1 Total Value of Standard-Rated Supplies": "150000.0000",
-      "Box 6 Output Tax Due (9% GST)": "25000.0000",
+      "Box 6 Output Tax Due (9% GST)": "0.0000",
       "Box 7 Input Tax Refund Claimed": "<tax-credit>",
       "Estimated Corporate Income Tax (after SUTE)": "11200.0000"
      },
@@ -5706,7 +5706,7 @@
         "note": "EU Statutory Return Box"
        },
        {
-        "amount": "25000.0000",
+        "amount": "0.0000",
         "item": "Output VAT & Reverse Charge Self-Assessment",
         "note": "EU Statutory Return Box"
        },
@@ -5831,7 +5831,7 @@
      "filing_boxes": {
       "Corporate Tax Provision": "11200.0000",
       "Net Taxable Supplies": "150000.0000",
-      "Output VAT & Reverse Charge Self-Assessment": "25000.0000",
+      "Output VAT & Reverse Charge Self-Assessment": "0.0000",
       "Recoverable Input VAT": "<tax-credit>"
      },
      "jurisdiction": "EU",
@@ -6706,12 +6706,12 @@
       "gl_balance": "-36200.0000",
       "items": [
        {
-        "amount": "165000.0000",
+        "amount": "150000.0000",
         "item": "G1 Total Sales (incl. GST)",
         "note": "AU Statutory Return Box"
        },
        {
-        "amount": "15000.0000",
+        "amount": "0.0000",
         "item": "1A GST on Sales (Output GST)",
         "note": "AU Statutory Return Box"
        },
@@ -6834,9 +6834,9 @@
     "statutory_tax_schedule": {
      "ending_cash_balance": "162500.0000",
      "filing_boxes": {
-      "1A GST on Sales (Output GST)": "15000.0000",
+      "1A GST on Sales (Output GST)": "0.0000",
       "1B GST Credits on Purchases (Input GST)": "<tax-credit>",
-      "G1 Total Sales (incl. GST)": "165000.0000",
+      "G1 Total Sales (incl. GST)": "150000.0000",
       "PAYG Income Tax Provision": "11200.0000"
      },
      "jurisdiction": "AU",

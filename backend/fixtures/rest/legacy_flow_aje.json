@@ -1381,12 +1381,12 @@
       "gl_balance": "-36200.0000",
       "items": [
        {
-        "amount": "165000.0000",
+        "amount": "150000.0000",
         "item": "G1 Total Sales (incl. GST)",
         "note": "AU Statutory Return Box"
        },
        {
-        "amount": "15000.0000",
+        "amount": "0.0000",
         "item": "1A GST on Sales (Output GST)",
         "note": "AU Statutory Return Box"
        },
@@ -1509,9 +1509,9 @@
     "statutory_tax_schedule": {
      "ending_cash_balance": "162500.0000",
      "filing_boxes": {
-      "1A GST on Sales (Output GST)": "15000.0000",
+      "1A GST on Sales (Output GST)": "0.0000",
       "1B GST Credits on Purchases (Input GST)": "<tax-credit>",
-      "G1 Total Sales (incl. GST)": "165000.0000",
+      "G1 Total Sales (incl. GST)": "150000.0000",
       "PAYG Income Tax Provision": "11200.0000"
      },
      "jurisdiction": "AU",

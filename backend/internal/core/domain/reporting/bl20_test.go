@@ -2,6 +2,7 @@ package reporting
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/domain/ledger"
@@ -123,8 +124,10 @@ func TestBL20_supported_jurisdiction_parity(t *testing.T) {
 	if got := us.FilingBoxes["Part II Line 31 Tentative Net Profit & Estimated SE/Income Tax"].String(); got != "1000.0000" {
 		t.Errorf("US tentative net profit = %s, want 1000.0000", got)
 	}
-	// Explicit rounding: revenue 33.3335 x 0.10 = 3.33335 rounds half-up to
-	// 3.3334; x 1.10 = 36.66685 rounds half-up to 36.6669. Rows balanced:
+	// The output side is not fabricated either (REQ-0035 review P2-6): the
+	// reference reported 1A as revenue x 10% and G1 as revenue x 1.10. The
+	// schedule now reports zero output GST until it is derived from the
+	// transactions, G1 as the recorded revenue, and says why. Rows balanced:
 	// cash 66.6670 = equity 33.3335 + revenue 33.3335.
 	roundRows := []ledger.TrialBalanceReportRow{
 		trow("4100", "主營業務收入", "REVENUE", "REVENUE", "0.0000", "0.0000", "33.3335", "0.0000", "0.0000"),
@@ -135,14 +138,32 @@ func TestBL20_supported_jurisdiction_parity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	au, _, err := StatutoryTaxSchedule(rf, "AU")
+	au, warnings, err := StatutoryTaxSchedule(rf, "AU")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := au.FilingBoxes["1A GST on Sales (Output GST)"].String(); got != "3.3334" {
-		t.Errorf("AU 1A = %s, want 3.3334 (ROUND_HALF_UP at q4)", got)
+	if got := au.FilingBoxes["1A GST on Sales (Output GST)"].String(); got != "0.0000" {
+		t.Errorf("AU 1A = %s, want 0.0000 (not revenue x 10%%)", got)
 	}
-	if got := au.FilingBoxes["G1 Total Sales (incl. GST)"].String(); got != "36.6669" {
-		t.Errorf("AU G1 = %s, want 36.6669 (ROUND_HALF_UP at q4)", got)
+	if got := au.FilingBoxes["G1 Total Sales (incl. GST)"].String(); got != "33.3335" {
+		t.Errorf("AU G1 = %s, want the recorded revenue 33.3335", got)
+	}
+	pending := false
+	for _, w := range warnings {
+		pending = pending || strings.HasPrefix(w, "OUTPUT_TAX_PENDING_TRANSACTION_DERIVATION")
+	}
+	if !pending {
+		t.Errorf("AU warnings = %v, want the output tax pending warning", warnings)
+	}
+	for _, j := range []string{"CN", "SG", "EU"} {
+		sched, _, err := StatutoryTaxSchedule(f, j)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for box, v := range sched.FilingBoxes {
+			if (strings.Contains(box, "銷項") || strings.Contains(box, "Output")) && !v.IsZero() {
+				t.Errorf("%s %q = %s, want 0.0000 (not the tax balance less one period's expense)", j, box, v.String())
+			}
+		}
 	}
 }
