@@ -765,6 +765,9 @@ func (s *Store) VoidDocument(ctx context.Context, cmd store.VoidDocumentCommand)
 func (s *Store) ClaimDocumentForProposal(ctx context.Context, cmd store.ClaimDocumentForProposalCommand) (store.ConversionResult, error) {
 	var result store.ConversionResult
 	err := withWrite(ctx, s, func(tx *writeTx) error {
+		if err := appendAuditTx(tx, cmd.Audit); err != nil {
+			return err
+		}
 		if err := lockEntity(tx, cmd.EntityCode); err != nil {
 			return err
 		}

@@ -244,6 +244,9 @@ func (s *Store) LedgerLines(ctx context.Context, q store.LedgerLinesQuery) ([]vo
 func (s *Store) SaveJournal(ctx context.Context, cmd store.SaveJournalCommand) (store.SaveJournalResult, error) {
 	var result store.SaveJournalResult
 	err := withWrite(ctx, s, func(tx *writeTx) error {
+		if err := appendAuditTx(tx, cmd.Audit); err != nil {
+			return err
+		}
 		if cmd.Receipt != nil {
 			ts, err := toTS(cmd.At)
 			if err != nil {

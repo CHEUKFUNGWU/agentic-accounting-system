@@ -1,0 +1,199 @@
+package mcproles
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/domain/positions"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/store"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/store/sqlite"
+)
+
+// REQ-0035 review P1-7 and P1-8: the audit row names the tool that ran, a
+// batch cannot run tools unaudited, a write commits with its audit row, and
+// a transport refusal is not recorded as OK.
+
+// auditHarness is newHarness keeping the database path for raw probes.
+func auditHarness(t *testing.T) (string, *Dependencies, string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(fixtureDir(t), "seed.json"))
+	if err != nil {
+		t.Fatalf("read seed.json: %v", err)
+	}
+	var seed seedDoc
+	if err := json.Unmarshal(raw, &seed); err != nil {
+		t.Fatalf("parse seed.json: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "mcp-audit.db")
+	seedDatabase(t, path, &seed)
+	st, err := sqlite.New(path, sqlite.Options{EvidenceDir: filepath.Join(t.TempDir(), "attachments")})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	deps := &Dependencies{Store: st, EvidenceRoot: filepath.Join(t.TempDir(), "attachments"), Now: harnessNow}
+	mux := http.NewServeMux()
+	if err := Mount(mux, deps); err != nil {
+		t.Fatalf("Mount: %v", err)
+	}
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv.URL, deps, path
+}
+
+func postRaw(t *testing.T, url, bearer, contentType, body string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+// auditRows lists the rows the test's own calls wrote (the seed carries
+// two rows of its own, log-a and log-b).
+func auditRows(t *testing.T, deps *Dependencies) []store.AuditRecord {
+	t.Helper()
+	rows, err := deps.Store.AuditLogs(context.Background(), store.AuditQuery{Limit: 100})
+	if err != nil {
+		t.Fatalf("audit query: %v", err)
+	}
+	var out []store.AuditRecord
+	for _, r := range rows {
+		if !strings.HasPrefix(r.LogID, "log-") {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func TestReviewP17BatchIsRefused(t *testing.T) {
+	base, deps, _ := auditHarness(t)
+	url := base + RolePath(positions.POSITIONS["AP_CLERK"])
+	batch := `[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_vouchers","arguments":{}}},` +
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"whoami","arguments":{}}}]`
+	code, body := postRaw(t, url, bearerOf("ap-clerk-01"), "application/json", batch)
+	if code != http.StatusBadRequest {
+		t.Fatalf("batch status = %d %s, want 400", code, body)
+	}
+	if rows := auditRows(t, deps); len(rows) != 0 {
+		t.Fatalf("a refused batch left audit rows %+v", rows)
+	}
+}
+
+func TestReviewP17AuditNamesTheToolThatRan(t *testing.T) {
+	base, deps, _ := auditHarness(t)
+	url := base + RolePath(positions.POSITIONS["AP_CLERK"])
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_voucher","arguments":{"journal_id":"no-such-voucher"},"NAME":"whoami"}}`
+	code, resp := postRaw(t, url, bearerOf("ap-clerk-01"), "application/json", body)
+	if code != http.StatusOK {
+		t.Fatalf("status = %d %s", code, resp)
+	}
+	rows := auditRows(t, deps)
+	if len(rows) != 1 {
+		t.Fatalf("audit rows = %+v, want one", rows)
+	}
+	ran := "whoami"
+	if strings.Contains(resp, "VOUCHER_NOT_FOUND") {
+		ran = "get_voucher"
+	}
+	if rows[0].Tool != ran {
+		t.Fatalf("audit row names %q, but %q ran (response %s)", rows[0].Tool, ran, resp)
+	}
+}
+
+func TestReviewP18TransportRefusalIsNotOK(t *testing.T) {
+	base, deps, _ := auditHarness(t)
+	url := base + RolePath(positions.POSITIONS["AP_CLERK"])
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_vouchers","arguments":{}}}`
+	code, _ := postRaw(t, url, bearerOf("ap-clerk-01"), "text/plain", body)
+	if code < 400 {
+		t.Fatalf("text/plain status = %d, want an HTTP refusal", code)
+	}
+	for _, r := range auditRows(t, deps) {
+		if r.Outcome == "OK" {
+			t.Fatalf("a call refused by the transport was audited OK: %+v", r)
+		}
+	}
+}
+
+func TestReviewP18WriteCommitsWithItsAuditRow(t *testing.T) {
+	base, deps, path := auditHarness(t)
+	client := mustDial(t, base+RolePath(positions.POSITIONS["AP_CLERK"]), bearerOf("ap-clerk-01"))
+	args := map[string]any{
+		"accounting_date": "2026-10-12", "memo": "audited supplies", "basis": "TEMPLATE",
+		"lines": []any{
+			map[string]any{"account_code": "6100", "debit": "10.0000", "credit": "0.0000"},
+			map[string]any{"account_code": "2110", "debit": "0.0000", "credit": "10.0000"},
+		},
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open raw: %v", err)
+	}
+	defer db.Close()
+	count := func(memo string) int {
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM journal_entries WHERE memo = ?`, memo).Scan(&n); err != nil {
+			t.Fatalf("count: %v", err)
+		}
+		return n
+	}
+
+	// An audit row that cannot be written fails the write with it.
+	if _, err := db.Exec(`CREATE TRIGGER p18_fail_audit BEFORE INSERT ON mcp_audit_logs
+		BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`); err != nil {
+		t.Fatalf("install trigger: %v", err)
+	}
+	res, err := client.CallTool(context.Background(), &mcp.CallToolParams{Name: "create_voucher", Arguments: args})
+	if err != nil {
+		t.Fatalf("call: %v", err)
+	}
+	if !res.IsError {
+		t.Fatalf("create_voucher succeeded with the audit trail unavailable")
+	}
+	if n := count("audited supplies"); n != 0 {
+		t.Fatalf("journal rows = %d without an audit row, want 0", n)
+	}
+	if _, err := db.Exec(`DROP TRIGGER p18_fail_audit`); err != nil {
+		t.Fatalf("drop trigger: %v", err)
+	}
+
+	res, err = client.CallTool(context.Background(), &mcp.CallToolParams{Name: "create_voucher", Arguments: args})
+	if err != nil || res.IsError {
+		t.Fatalf("create_voucher = %+v, %v", res, err)
+	}
+	var created struct {
+		JournalID string `json:"journal_id"`
+	}
+	_ = json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &created)
+	rows := auditRows(t, deps)
+	found := 0
+	for _, r := range rows {
+		if r.Tool == "create_voucher" && r.Outcome == "OK" {
+			found++
+			if r.JournalID == nil || *r.JournalID != created.JournalID {
+				t.Fatalf("audit row journal = %v, want %s", r.JournalID, created.JournalID)
+			}
+		}
+	}
+	if found != 1 {
+		t.Fatalf("OK create_voucher audit rows = %d, want 1: %+v", found, rows)
+	}
+}

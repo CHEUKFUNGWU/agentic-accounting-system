@@ -427,6 +427,10 @@ type SaveJournalCommand struct {
 	// principal/entity/payload receipt is inserted in the same transaction.
 	// A present receipt replays its stored outcome and writes nothing.
 	Receipt *SaveReceipt
+	// Audit, when set, is the mcp_audit_logs row of the tool call this save
+	// serves, inserted in the same transaction: the write and its audit row
+	// commit or roll back together (C07, REQ-0035 review P1-8).
+	Audit *AuditRecord
 }
 
 // SaveReceipt is the idempotency receipt a SaveJournal transaction carries
@@ -611,6 +615,8 @@ type ClaimDocumentForProposalCommand struct {
 	// At is the command's timestamp (ISO) for the draft's created_at and
 	// the document's posted_at. The store has no clock.
 	At string
+	// Audit is the tool call's audit row, written in the same transaction.
+	Audit *AuditRecord
 }
 
 // ---------------------------------------------------------------------------

@@ -49,6 +49,8 @@ type Exception struct {
 type RaiseExceptionCommand struct {
 	Record Exception
 	At     string
+	// Audit is the tool call's audit row, written in the same transaction.
+	Audit *AuditRecord
 }
 
 // ExceptionsQuery filters get_exceptions. Empty strings mean "no filter".
@@ -65,6 +67,8 @@ type ResolveExceptionCommand struct {
 	ResolvedByPrincipalKey string
 	Note                   string
 	At                     string
+	// Audit is the tool call's audit row, written in the same transaction.
+	Audit *AuditRecord
 }
 
 // ---------------------------------------------------------------------------

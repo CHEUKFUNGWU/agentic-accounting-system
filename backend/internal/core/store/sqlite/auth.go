@@ -32,6 +32,9 @@ func (s *Store) RaiseException(ctx context.Context, cmd store.RaiseExceptionComm
 		rec.Status = "OPEN"
 	}
 	err = withWrite(ctx, s, func(tx *writeTx) error {
+		if err := appendAuditTx(tx, cmd.Audit); err != nil {
+			return err
+		}
 		var journalID any
 		if rec.JournalID != nil {
 			journalID = *rec.JournalID
@@ -95,6 +98,9 @@ func (s *Store) ResolveException(ctx context.Context, cmd store.ResolveException
 	var out store.Exception
 	found := false
 	err = withWrite(ctx, s, func(tx *writeTx) error {
+		if err := appendAuditTx(tx, cmd.Audit); err != nil {
+			return err
+		}
 		res, err := tx.exec(`UPDATE exceptions_log SET status = 'RESOLVED',
 			resolved_by_principal_key = ?, resolution_note = ?, resolved_at = ?
 			WHERE exception_id = ?`, cmd.ResolvedByPrincipalKey, cmd.Note, resolvedAt, cmd.ExceptionID)
