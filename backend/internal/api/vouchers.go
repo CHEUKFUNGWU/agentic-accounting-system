@@ -306,8 +306,8 @@ func (s *Server) handleCreateVoucher(w http.ResponseWriter, r *http.Request) {
 		"ai_reasoning_summary":     rawJSONV(vals["ai_reasoning_summary"]),
 	}
 	payloadHash := sha256Hex(compactMapJSON(body))
-	receiptKey := store.ReceiptKey{PrincipalKey: p.Row.PrincipalKey, EntityCode: entityCode, PayloadHash: payloadHash}
-	receiptOutcome := compactMapJSON(map[string]any{"journal_id": journalID})
+	receiptKey := s.receiptFor(r, p.Row.PrincipalKey, entityCode)
+	receiptOutcome := compactMapJSON(map[string]any{"journal_id": journalID, payloadHashKey: payloadHash})
 	res, err := s.deps.Store.SaveJournal(r.Context(), store.SaveJournalCommand{
 		Entry: entry, At: pyISO(now),
 		Receipt: &store.SaveReceipt{Key: receiptKey, Outcome: receiptOutcome},
@@ -320,6 +320,10 @@ func (s *Server) handleCreateVoucher(w http.ResponseWriter, r *http.Request) {
 		var out map[string]any
 		if err := json.Unmarshal(res.Outcome, &out); err != nil {
 			internalServerError(w)
+			return
+		}
+		if ae := checkReplay(true, out, payloadHash); ae != nil {
+			writeAPIError(w, ae)
 			return
 		}
 		jid, _ := out["journal_id"].(string)

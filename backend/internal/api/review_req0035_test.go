@@ -1105,3 +1105,31 @@ func TestReviewP210SplitNeedsRealEvidence(t *testing.T) {
 		t.Errorf("split with an uploaded receipt %s = %d %v, want 200", docID, code, out)
 	}
 }
+
+// REQ-0035 review P2-13: without an Idempotency-Key two identical vouchers
+// are two vouchers; with one, a resend replays the first, and the same key
+// with another payload is refused.
+func TestReviewP213IdempotencyKeyDecidesReplays(t *testing.T) {
+	base := reviewServer(t)
+	agent := apitest.Token("ap-clerk-01")
+	ids := map[string]bool{}
+	for i := 0; i < 2; i++ {
+		resp, out := doJSON(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", prepaidDraft("P213 same content"))
+		if resp.StatusCode != 200 {
+			t.Fatalf("create: %d %v", resp.StatusCode, out)
+		}
+		ids[voucherID(t, out)] = true
+	}
+	if len(ids) != 2 {
+		t.Fatalf("two identical vouchers without a key = %d vouchers, want 2", len(ids))
+	}
+	_, first := doJSONKey(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", "p213-key", prepaidDraft("P213 keyed"))
+	_, again := doJSONKey(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", "p213-key", prepaidDraft("P213 keyed"))
+	if voucherID(t, first) != voucherID(t, again) {
+		t.Fatalf("keyed resend made %s, want the first %s", voucherID(t, again), voucherID(t, first))
+	}
+	resp, out := doJSONKey(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", "p213-key", prepaidDraft("P213 other content"))
+	if resp.StatusCode != 409 || !strings.HasPrefix(fmt.Sprint(out["detail"]), "IDEMPOTENCY_KEY_REUSED") {
+		t.Fatalf("same key, other payload = %d %v, want 409 IDEMPOTENCY_KEY_REUSED", resp.StatusCode, out)
+	}
+}

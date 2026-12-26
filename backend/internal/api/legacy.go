@@ -251,9 +251,9 @@ func (s *Server) handleReportingAJE(w http.ResponseWriter, r *http.Request) {
 		AggregateID: ajeID, Payload: compactMapJSON(ajeRecord), CreatedAt: pyISO(now),
 	}
 	res, err := s.deps.Store.ProposeAJE(r.Context(), store.ProposeAJECommand{
-		ReceiptKey: store.ReceiptKey{PrincipalKey: makerKey, EntityCode: entityCode, PayloadHash: payloadHash},
+		ReceiptKey: s.receiptFor(r, makerKey, entityCode),
 		Entry:      entry, LogRow: compactMapJSON(ajeRecord), Event: &event,
-		Outcome: compactMapJSON(outcome), At: pyISO(now),
+		Outcome: compactMapJSON(withPayloadHash(outcome, payloadHash)), At: pyISO(now),
 	})
 	if err != nil {
 		storeErrorResponse(w, err)
@@ -262,6 +262,10 @@ func (s *Server) handleReportingAJE(w http.ResponseWriter, r *http.Request) {
 	var storedOutcome map[string]any
 	if err := json.Unmarshal(res.Outcome, &storedOutcome); err != nil {
 		internalServerError(w)
+		return
+	}
+	if ae := checkReplay(res.Replayed, storedOutcome, payloadHash); ae != nil {
+		writeAPIError(w, ae)
 		return
 	}
 	pack, ae := s.reportPackMap(r.Context(), entityCode, "2026-10")
@@ -567,9 +571,9 @@ func (s *Server) handlePersonalExpenseSplit(w http.ResponseWriter, r *http.Reque
 		AggregateID: journalID, Payload: compactMapJSON(splitEntry), CreatedAt: pyISO(now),
 	}
 	res, err := s.deps.Store.ProposePersonalSplit(r.Context(), store.ProposePersonalSplitCommand{
-		ReceiptKey: store.ReceiptKey{PrincipalKey: makerKey, EntityCode: entityCode, PayloadHash: payloadHash},
+		ReceiptKey: s.receiptFor(r, makerKey, entityCode),
 		Entry:      entry, LogRow: compactMapJSON(splitEntry), Event: &event,
-		Outcome: compactMapJSON(outcome), At: pyISO(now),
+		Outcome: compactMapJSON(withPayloadHash(outcome, payloadHash)), At: pyISO(now),
 	})
 	if err != nil {
 		storeErrorResponse(w, err)
@@ -578,6 +582,10 @@ func (s *Server) handlePersonalExpenseSplit(w http.ResponseWriter, r *http.Reque
 	var storedOutcome map[string]any
 	if err := json.Unmarshal(res.Outcome, &storedOutcome); err != nil {
 		internalServerError(w)
+		return
+	}
+	if ae := checkReplay(res.Replayed, storedOutcome, payloadHash); ae != nil {
+		writeAPIError(w, ae)
 		return
 	}
 	pack, ae := s.reportPackMap(r.Context(), entityCode, "2026-10")

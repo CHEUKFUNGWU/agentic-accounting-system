@@ -151,7 +151,7 @@ func TestCounterexampleB01RepeatedCreateHasOneEffect(t *testing.T) {
 	before := draftCount(t, base, cpa)
 	var first string
 	for i := 0; i < 10; i++ {
-		resp, out := doJSON(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", prepaidDraft("B01 replay"))
+		resp, out := doJSONKey(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", "b01-replay", prepaidDraft("B01 replay"))
 		if resp.StatusCode != 200 {
 			t.Fatalf("attempt %d: %d %v", i+1, resp.StatusCode, out)
 		}
@@ -397,7 +397,7 @@ func TestCounterexampleB14ResendAfterRestoreHasOneEffect(t *testing.T) {
 	agent := apitest.Token("ap-clerk-01")
 	create := func(base, memo string) string {
 		t.Helper()
-		resp, out := doJSON(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", prepaidDraft(memo))
+		resp, out := doJSONKey(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", memo, prepaidDraft(memo))
 		if resp.StatusCode != 200 {
 			t.Fatalf("create %q: %d %v", memo, resp.StatusCode, out)
 		}
