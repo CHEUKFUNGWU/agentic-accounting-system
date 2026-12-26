@@ -6,7 +6,7 @@
 # tests and control-matrix counterexamples are never divergence-eligible.
 #
 # After the P6 cutover (SRC-0031) no Python reference is left to re-record
-# from. A fix from the REQ-0035 code review (07-reviews/2026-12-26-req-0035-
+# from. A fix from the REQ-0035 code review (07-reviews/2026-12-27-req-0035-
 # review-fixes.md, SRC-0033) that changes a whole recorded flow registers
 # that flow here under its review ID (REV-P1-2); one that changes a single
 # recorded value re-baselines that value in place and lists it in the review
