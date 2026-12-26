@@ -12,10 +12,13 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/api/apitest"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/app"
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/domain/positions"
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/domain/workflow"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/store"
 )
 
 // Regression tests for the REQ-0035 code review (07-reviews, P0 and P1
@@ -667,5 +670,74 @@ func TestReviewP14BankExceptionNeedsTheCounterparty(t *testing.T) {
 	}
 	if s := wsFind(t, ws, "bankItems", "BF-906")["status"]; s != "Matched" {
 		t.Fatalf("bank item = %v, want Matched", s)
+	}
+}
+
+// TestReviewP15EscalatedVoucherNeedsTheCPA: once a reviewer's approval
+// escalates a voucher to AWAITING_CPA, a second controller with a higher
+// limit cannot post it; only the CPA can.
+func TestReviewP15EscalatedVoucherNeedsTheCPA(t *testing.T) {
+	principals := append([]testPrincipal{}, counterexamplePrincipals...)
+	hooks := &apitest.Hooks{}
+	base, provision := newTestServer(t, apitest.Options{
+		FixedNow: time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC), DataDir: t.TempDir(), Case: "review-p15",
+		Principals: principals, Hooks: hooks,
+	})
+	// A human controller whose limit covers the voucher. No API sets a
+	// limit, so the test seeds the principal directly.
+	st := hooks.Store.(store.Store)
+	if err := st.SeedPrincipals(context.Background(), []store.Principal{{PrincipalKey: "controller-human",
+		DisplayName: "Controller", PositionID: "GL_ACCOUNTANT", IsHuman: true, Status: "ACTIVE",
+		MaxAutoApproveFuncAmount: "25000.0000", MinConfidenceThreshold: "0.0000", CreatedAt: 1}}); err != nil {
+		t.Fatalf("seed controller: %v", err)
+	}
+	hash, err := app.HashPassword("pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ProvisionPrincipal(context.Background(), store.ProvisionPrincipalCommand{
+		Principal:    store.Principal{PrincipalKey: "controller-human", DisplayName: "Controller", PositionID: "GL_ACCOUNTANT", CreatedAt: 1},
+		PasswordHash: hash, EventDetail: "test",
+	}); err != nil {
+		t.Fatalf("controller password: %v", err)
+	}
+	for _, p := range principals {
+		pw := ""
+		if p.IsHuman {
+			pw = "pw"
+		}
+		if err := provision(context.Background(), p.PrincipalKey, pw); err != nil {
+			t.Fatalf("provision %s: %v", p.PrincipalKey, err)
+		}
+	}
+	jid := submittedVoucher(t, base, "P15 escalation")
+	glCookie, glCSRF := humanSession(t, base, "gl-human")
+	if code, body := humanPostBody(t, base+"/api/v1/vouchers/"+jid+"/approve", glCookie, glCSRF); code != 200 {
+		t.Fatalf("first approval: %d %s", code, body)
+	}
+	status := func() any {
+		resp, out := doJSON(t, http.MethodGet, base+"/api/v1/vouchers/"+jid, "", glCookie, nil)
+		if resp.StatusCode != 200 {
+			t.Fatalf("read voucher: %d", resp.StatusCode)
+		}
+		return out["voucher"].(map[string]any)["status"]
+	}
+	if s := status(); s != "AWAITING_CPA" {
+		t.Fatalf("status after the first approval = %v, want AWAITING_CPA", s)
+	}
+	ccCookie, ccCSRF := humanSession(t, base, "controller-human")
+	code, body := humanPostBody(t, base+"/api/v1/vouchers/"+jid+"/approve", ccCookie, ccCSRF)
+	if code == 200 || !strings.Contains(body, "CPA_REVIEW_REQUIRED") {
+		t.Fatalf("controller approval of an escalated voucher = %d %s, want a CPA_REVIEW_REQUIRED refusal", code, body)
+	}
+	if s := status(); s != "AWAITING_CPA" {
+		t.Fatalf("status after the controller's attempt = %v, want AWAITING_CPA", s)
+	}
+	cpaCookie, cpaCSRF := humanSession(t, base, "cpa-griffin")
+	if code, body := humanPostBody(t, base+"/api/v1/vouchers/"+jid+"/approve", cpaCookie, cpaCSRF); code != 200 {
+		t.Fatalf("CPA approval: %d %s", code, body)
+	}
+	if s := status(); s != "POSTED" {
+		t.Fatalf("status after the CPA = %v, want POSTED", s)
 	}
 }
