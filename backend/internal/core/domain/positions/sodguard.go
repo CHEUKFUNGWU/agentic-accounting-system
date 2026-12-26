@@ -440,13 +440,13 @@ func formatFixed4(m money.Money) string {
 // JournalRecord is one journal as VerifyHashChain sees it
 // (verify_hash_chain takes loose dicts). Amounts cross as strings.
 type JournalRecord struct {
-	Status                string // compared against JournalPosted's value
-	EntryHash             string // empty means absent: the entry is skipped
-	PrevEntryHash         string
-	CreatedAt             string // sort key when no block index; stable for equal keys
+	Status        string // compared against JournalPosted's value
+	EntryHash     string // empty means absent: the entry is skipped
+	PrevEntryHash string
+	CreatedAt     string // sort key when no block index; stable for equal keys
 	// BlockIndex is the entry's position in the chain (0 when unknown). The
 	// verifier orders by it, as the allocator does (REQ-0035 review P2-1).
-	BlockIndex int64
+	BlockIndex            int64
 	JournalID             string
 	EntityCode            string
 	AccountingDate        string

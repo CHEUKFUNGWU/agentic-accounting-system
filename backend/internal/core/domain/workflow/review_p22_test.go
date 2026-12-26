@@ -10,7 +10,9 @@ func TestReviewP22AllocationsAccumulatePerDocument(t *testing.T) {
 		RevenueAccountCode: "4010", Amount: mustMoneyT(t, "100.0000"), Status: "Open", OriginalEntryID: "JE-1"}
 	bill := BillRecord{ID: "BILL-1", Vendor: "V", Amount: mustMoneyT(t, "50.0000"), Status: BillApproved}
 	view := SubledgerView{Receivables: []Receivable{invoice}, Payables: []BillRecord{bill}}
-	alloc := func(doc, amount string) *Allocation { return &Allocation{DocumentID: doc, Amount: mustMoneyT(t, amount)} }
+	alloc := func(doc, amount string) *Allocation {
+		return &Allocation{DocumentID: doc, Amount: mustMoneyT(t, amount)}
+	}
 
 	twice := []EntryLine{
 		{LineNumber: 1, AccountCode: "1010", Debit: mustMoneyT(t, "200.0000")},
