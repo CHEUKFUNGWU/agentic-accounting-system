@@ -18,8 +18,8 @@ One shared history per dialect, in goose's dialect-directory convention:
 
 ```
 migrations/
-  sqlite3/   0001..0009, dialected for modernc.org/sqlite
-  postgres/  0001..0009, dialected for pgx/v5 (SERIAL, TIMESTAMP WITH TIME ZONE)
+  sqlite3/   0001..0010, dialected for modernc.org/sqlite
+  postgres/  0001..0010, dialected for pgx/v5 (SERIAL, TIMESTAMP WITH TIME ZONE)
   embed.go   //go:embed sqlite3 postgres + SQLiteFS()/PostgresFS() root helpers
 ```
 
@@ -44,6 +44,7 @@ provider, err := goose.NewProvider(goose.DialectSQLite3, db, sqlFS)
 | 0007 | `command_receipts` | **NEW behaviour** (BL-28 idempotency receipts): no Python schema holds it, so it sits outside the 0001..0006 fixture-equality surface and is asserted separately. `receipt_key` PRIMARY KEY carries the insert-if-absent contract; no FK (a receipt must outlive its principal) and no CHECK tying the key to its parts (SQLite's `INSERT OR IGNORE` would turn a CHECK violation into false idempotency). |
 | 0008 | `auth_tables` | The six auth tables of `core/auth.py` (`principals`, `principal_secrets`, `api_credentials`, `auth_sessions`, `auth_events`, `auth_throttles`). The models live on the SHARED Base, so a real Python deployment's `init_db` creates them in the SAME database as the ledger — the committed parity fixture lacks them only because its generator never imported the auth module. Outside the fixture-equality surface, asserted separately (`assertAuthTables`). P4 reads `api_credentials` (sha256 `token_hash`, UNIQUE index) and `principals` for Bearer resolution; expiry/revocation checks are policy (mcproles), not SQL. |
 | 0009 | `outbox` | **NEW behaviour** (BL-26 durable transactional outbox; BL-24 failed deliveries): `outbox_events` and `outbox_deliveries`. No Python schema holds them — the reference kept its events in an in-memory list — so they sit outside the 0001..0006 fixture-equality surface next to 0007/0008 and are asserted separately (`assertOutboxTables`). Events are enlisted by the store adapter INSIDE the command transaction; `event_id` is the PRIMARY KEY, a `seq` counter gives "newest first" a defined order, `payload_json` keeps the payload text verbatim, `status` is CHECK-constrained to PENDING/DISPATCHED/FAILED, and `UNIQUE (event_id, subscription_id)` carries the deliveries' insert-if-absent contract. See reconciliation note 6. |
+| 0010 | `voucher_no_unique` | **NEW behaviour** (REQ-0035 review P1-6, SRC-0033): a partial UNIQUE index on `journal_entries (entity_code, voucher_no)` for numbers in the period format `JV-<period>-NNNN`. Numbers issued earlier in the year-only format recur every month and stay as posted, so the index skips them. Excluded from the fixture comparison like the new tables (`newBehaviourIndexes`). |
 
 ### Reconciliation decisions
 
@@ -145,7 +146,7 @@ procedure for the store layer on first open:
    version 0 (goose's own baseline marker — it inserts `(0, 1)` when it
    creates the table, and the SQLite dialect's table-existence fallback
    probes that row) plus the six Python-parity versions as applied, then
-   `Up` — which applies exactly 0007, 0008 and 0009, giving the adopted ledger
+   `Up` — which applies exactly 0007, 0008, 0009 and 0010, giving the adopted ledger
    the command_receipts table the Go backend needs for BL-28, the auth
    tables P4's credential wall reads and the outbox tables P5's event bus
    persists to, while leaving the Python schema otherwise untouched:

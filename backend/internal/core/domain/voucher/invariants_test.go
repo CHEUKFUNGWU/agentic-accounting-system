@@ -302,8 +302,8 @@ func TestBL36_DraftIDVoucherNumberSeparation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("allocate at posting: %v", err)
 	}
-	if got, want := *numbered.VoucherNo, "JV-2026-0001"; got != want {
-		t.Fatalf("allocated number = %q, want %q (SRC-0027 neutral default)", got, want)
+	if got, want := *numbered.VoucherNo, "JV-2026-10-0001"; got != want {
+		t.Fatalf("allocated number = %q, want %q (SRC-0033 period format)", got, want)
 	}
 	// The draft ID survives as the identifier next to the number.
 	if numbered.JournalID != "d-0001" {
@@ -314,21 +314,21 @@ func TestBL36_DraftIDVoucherNumberSeparation(t *testing.T) {
 	requireKind(t, err, KindVoucherNumberAlreadyAllocated)
 }
 
-// TestBL36_NumberFormatNeutralDefault pins SRC-0027: a neutral
-// prefix-year-sequence default until the jurisdiction packs (REQ-0014
-// onward) replace the format — "JV-<year>-<sequence>", sequence zero-padded
-// to four digits, entity not rendered.
+// TestBL36_NumberFormatNeutralDefault pins the default until the
+// jurisdiction packs (REQ-0014 onward) replace the format:
+// "JV-<period>-<sequence>", sequence zero-padded to four digits, entity not
+// rendered (SRC-0033, replacing SRC-0027's year-only form).
 func TestBL36_NumberFormatNeutralDefault(t *testing.T) {
 	for _, c := range []struct {
 		period   string
 		sequence int64
 		want     string
 	}{
-		{"2026-10", 1, "JV-2026-0001"},
-		{"2026-10", 2, "JV-2026-0002"},
-		{"2026-Q3", 12, "JV-2026-0012"},
-		{"2026-12", 9999, "JV-2026-9999"},
-		{"2026-12", 10000, "JV-2026-10000"},
+		{"2026-10", 1, "JV-2026-10-0001"},
+		{"2026-10", 2, "JV-2026-10-0002"},
+		{"2026-Q3", 12, "JV-2026-Q3-0012"},
+		{"2026-12", 9999, "JV-2026-12-9999"},
+		{"2026-12", 10000, "JV-2026-12-10000"},
 	} {
 		got, err := FormatVoucherNumber("ACME", c.period, c.sequence)
 		if err != nil {
@@ -341,7 +341,7 @@ func TestBL36_NumberFormatNeutralDefault(t *testing.T) {
 	// The entity does not enter the neutral default (uniqueness is scoped
 	// per entity and period at the store, not spelled into the number).
 	got, _ := FormatVoucherNumber("OTHER", "2026-10", 1)
-	if got != "JV-2026-0001" {
+	if got != "JV-2026-10-0001" {
 		t.Fatalf("neutral default must not render the entity, got %q", got)
 	}
 	// Fail closed on anything the posting rules could not have produced.

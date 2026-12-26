@@ -808,15 +808,14 @@ func sealVoucher(tx *writeTx, journal posting.Journal, plan posting.PostingPlan)
 }
 
 // allocateVoucherNo assigns the next continuous BL-36 sequence for
-// (entity, period): the highest sequence already stamped on a POSTED voucher
-// of that entity and period, plus one. Every posting runs under the entity
-// row lock, so two transactions can never draw the same number — the
-// application-level per-entity-and-period uniqueness the owner decision
-// names, without altering the frozen schema with a new index (a UNIQUE on
-// voucher_no would also be wrong: the neutral format renders only the year,
-// so the same number legitimately recurs across periods). Numbers exist only
-// on posted vouchers, so refused drafts and voids leave no gaps, and the
-// allocation rolls back with its posting.
+// (entity, period): the highest sequence already stamped on a POSTED or
+// REVERSED voucher of that entity and period, plus one. A reversed voucher
+// keeps its number, so it still counts: counting POSTED alone reissued the
+// number of a period's last voucher once a later period reversed it (review
+// P1-6). Postings are serialized per entity, and the unique index of
+// migration 0010 on (entity_code, voucher_no) backs the rule in the
+// database. Numbers exist only on posted vouchers, so refused drafts and
+// voids leave no gaps, and the allocation rolls back with its posting.
 func allocateVoucherNo(tx *writeTx, journal posting.Journal, period string) (string, error) {
 	if journal.VoucherNo != nil {
 		return "", &voucher.NumberError{Kind: voucher.KindVoucherNumberAlreadyAllocated,
@@ -824,7 +823,7 @@ func allocateVoucherNo(tx *writeTx, journal posting.Journal, period string) (str
 	}
 	rows, err := tx.tx.QueryContext(tx.ctx, pgq(`SELECT j.voucher_no FROM journal_entries j
 		JOIN journal_lines l ON l.journal_id = j.journal_id
-		WHERE j.entity_code = ? AND l.period_code = ? AND j.status = 'POSTED'
+		WHERE j.entity_code = ? AND l.period_code = ? AND j.status IN ('POSTED', 'REVERSED')
 		AND j.voucher_no IS NOT NULL`), journal.EntityCode, period)
 	if err != nil {
 		return "", fmt.Errorf("pgx: voucher numbers: %w", err)
@@ -851,7 +850,7 @@ func allocateVoucherNo(tx *writeTx, journal posting.Journal, period string) (str
 }
 
 // voucherSequenceOf extracts the sequence of a stamped number
-// ("JV-2026-0001" → 1). A number the neutral format did not produce
+// ("JV-2026-10-0001" → 1). A number the default format did not produce
 // (per-jurisdiction rule packs may replace the format later) contributes
 // nothing to the maximum.
 func voucherSequenceOf(no string) (int64, bool) {
