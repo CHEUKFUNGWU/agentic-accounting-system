@@ -975,3 +975,46 @@ func TestReviewP22MonolithAllocationsAccumulate(t *testing.T) {
 		t.Fatalf("bill allocated twice = %d %v, want INVALID_ALLOCATION", code, body["detail"])
 	}
 }
+
+// REQ-0035 review P2-7: ticking a close checklist item attests the step was
+// done, so an agent cannot tick it; a person can.
+func TestReviewP27CloseChecklistIsAPersons(t *testing.T) {
+	principals := append(append([]testPrincipal{}, reviewPrincipals...),
+		testPrincipal{PrincipalKey: "gl-chief-01", PositionID: "GL_ACCOUNTANT", DisplayName: "GL Bot", IsHuman: false})
+	base, provision := findingServer(t, principals)
+	for _, p := range principals {
+		pw := ""
+		if p.IsHuman {
+			pw = "pw"
+		}
+		if err := provision(context.Background(), p.PrincipalKey, pw); err != nil {
+			t.Fatalf("provision %s: %v", p.PrincipalKey, err)
+		}
+	}
+	code, body := agentCaller(t, base, "gl-chief-01").do("close.checklist", map[string]any{"id": "CLS-03"})
+	if code != 403 || !strings.Contains(fmt.Sprint(body["detail"]), "HUMAN_REVIEW_REQUIRED") {
+		t.Fatalf("agent ticks a close step = %d %v, want 403 HUMAN_REVIEW_REQUIRED", code, body["detail"])
+	}
+	ws := humanCaller(t, base, "cpa-griffin").must("close.checklist", map[string]any{"id": "CLS-03"})
+	if wsFind(t, ws, "closeChecklist", "CLS-03")["completed"] == nil {
+		t.Fatal("person's tick did not record")
+	}
+}
+
+// REQ-0035 review P2-8: a duplicate-bill override records the principal who
+// sent it, not a key the payload names.
+func TestReviewP28DuplicateOverrideRecordsTheActor(t *testing.T) {
+	base := reviewServer(t)
+	recordedBill(t, base, map[string]any{"vendor": "Acme Supplies", "reference": "DUP-P28", "dueDate": "2026-11-15",
+		"expenseAccountCode": "6250", "amount": 80})
+	agent := agentCaller(t, base, billRecorder)
+	out := agent.must("bill.create", map[string]any{"vendor": "Acme Supplies", "reference": "DUP-P28", "dueDate": "2026-11-15",
+		"expenseAccountCode": "6250", "amount": 80,
+		"duplicateOverride": map[string]any{"reason": "second delivery", "by_principal_key": "founder-director-01"}})
+	ws := cpaPosts(t, base, out, "bill.create")
+	bill := wsFind(t, ws, "payables", lastID(t, ws, "payables"))
+	ov, _ := bill["duplicateOverride"].(map[string]any)
+	if ov == nil || ov["by_principal_key"] != billRecorder {
+		t.Fatalf("override = %v, want decided by %s, not the payload's founder", ov, billRecorder)
+	}
+}

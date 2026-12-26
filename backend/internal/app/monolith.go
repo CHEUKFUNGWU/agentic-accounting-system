@@ -220,7 +220,9 @@ func (s *MonolithService) Execute(ctx context.Context, actor WorkspaceActor, act
 	}
 	if !actor.IsHuman {
 		switch action {
-		case "journal.review", "bill.approve", "bill.void", "bill.reject":
+		// close.checklist attests a close step was done: a person's
+		// sign-off, not an agent's (REQ-0035 review P2-7).
+		case "journal.review", "bill.approve", "bill.void", "bill.reject", "close.checklist":
 			return nil, wsErr("HUMAN_REVIEW_REQUIRED", 403)
 		}
 	}
@@ -1374,20 +1376,19 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 				}
 			}
 			reason := ""
-			byKey := ""
 			if ov != nil {
 				reason, _ = ov["reason"].(string)
 				reason = strings.TrimSpace(reason)
-				byKey, _ = ov["by_principal_key"].(string)
-				if byKey == "" {
-					byKey, _ = ov["byPrincipalKey"].(string)
-				}
 			}
 			if reason == "" {
 				return wsErr("DUPLICATE_BILL: " + fmt.Sprint((*duplicate)["id"]) + " already records vendor '" + vendor +
 					"' with invoice reference '" + ref + "'; supply a recorded override if this is genuinely not a duplicate.")
 			}
-			if byKey == "" && actor != nil {
+			// The deciding principal is the verified actor, never a key the
+			// payload names (REQ-0035 review P2-8). An agent's override is a
+			// proposal a person posts (P1-1), so a person decides it.
+			byKey := ""
+			if actor != nil {
 				byKey = actor.PrincipalKey
 			}
 			if byKey == "" {
