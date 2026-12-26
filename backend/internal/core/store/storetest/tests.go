@@ -1440,3 +1440,16 @@ func testPostAfterSignOffRefuses(t *testing.T, newStore func(t *testing.T) store
 		t.Fatalf("locking a missing entity = %v, want ENTITY_NOT_FOUND (review P3-5)", err)
 	}
 }
+
+// testChainBlockIsUnique: the database refuses a second sealed entry at an
+// entity's chain position (review P2-15).
+func testChainBlockIsUnique(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, hooks := open(t, newStore)
+	mustSeed(t, hooks, "E1")
+	saveAndPost(t, st, draftSnapshot("JV-B1", "E1", "2026-10-15", "AUD", "10.0000"))
+	saveAndPost(t, st, draftSnapshot("JV-B2", "E1", "2026-10-16", "AUD", "20.0000"))
+	if err := hooks.SetBlockIndex(ctx, "JV-B2", 1); err == nil {
+		t.Fatal("two sealed entries of one entity took chain position 1")
+	}
+}

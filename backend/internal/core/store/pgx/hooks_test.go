@@ -143,3 +143,9 @@ func (s *Store) PanicInWrite(ctx context.Context) {
 		panic("probe")
 	})
 }
+
+// SetBlockIndex overwrites one journal's block_index (review P2-15 probe).
+func (s *Store) SetBlockIndex(ctx context.Context, journalID string, index int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE journal_entries SET block_index = $1 WHERE journal_id = $2`, index, journalID)
+	return err
+}

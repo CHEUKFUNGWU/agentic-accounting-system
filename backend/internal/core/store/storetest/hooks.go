@@ -57,6 +57,9 @@ type SuiteHooks interface {
 	// PanicInWrite opens a write transaction, writes inside it, and panics,
 	// to probe that the adapter releases the transaction (review P2-11).
 	PanicInWrite(ctx context.Context)
+	// SetBlockIndex overwrites one journal's block_index, to probe the
+	// database's unique chain position (review P2-15).
+	SetBlockIndex(ctx context.Context, journalID string, index int64) error
 }
 
 // RunSuite runs every behavioral assertion against one adapter. newStore
@@ -82,6 +85,7 @@ func RunSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 	t.Run("ResolveMissAuditsNothing", func(t *testing.T) { testResolveMissAuditsNothing(t, newStore) })
 	t.Run("PanicInWriteReleasesTheTransaction", func(t *testing.T) { testPanicInWrite(t, newStore) })
 	t.Run("PostAfterSignOffRefuses", func(t *testing.T) { testPostAfterSignOffRefuses(t, newStore) })
+	t.Run("ChainBlockIsUnique", func(t *testing.T) { testChainBlockIsUnique(t, newStore) })
 	t.Run("AuthLookups", func(t *testing.T) { testAuthLookups(t, newStore) })
 	t.Run("BackupRestoreRoundTrip", func(t *testing.T) { testBackupRestore(t, newStore) })
 	t.Run("B04FailureMidPostingRollsBack", func(t *testing.T) { testB04FailureMidPosting(t, newStore) })
