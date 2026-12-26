@@ -839,3 +839,40 @@ func TestReviewP110ChartChangesArePersonsAndGuarded(t *testing.T) {
 		t.Fatalf("put_account audit rows = %d, want 1 (the rename)", audited)
 	}
 }
+
+// TestReviewP112MonolithFindingsOnTheRESTSurface: REQ-0035 review P1-12. The
+// business-logic fixes the domain tests pin are exercised where production
+// runs them, on /monolith/commands. BL-09, BL-10, BL-31 and BL-33 are pinned
+// by the P0-1, P1-2, P1-3 and P1-4 tests above; this covers BL-11, BL-32 and
+// BL-35.
+func TestReviewP112MonolithFindingsOnTheRESTSurface(t *testing.T) {
+	base := reviewServer(t)
+	fm := humanCaller(t, base, "fm-human")
+
+	// BL-11: an asset with no capitalization posting is never depreciated.
+	fm.must("asset.register", map[string]any{"name": "Uncapitalized server", "category": "Compute Cluster",
+		"costBasis": 1200, "usefulLifeMonths": 12})
+	code, body := fm.do("asset.depreciate", map[string]any{})
+	if code != 409 || !strings.Contains(fmt.Sprint(body["detail"]), "ASSET_NOT_CAPITALIZED") {
+		t.Fatalf("BL-11 depreciation = %d %v, want 409 ASSET_NOT_CAPITALIZED", code, body["detail"])
+	}
+
+	// BL-32: a second bill on one vendor and invoice reference needs a
+	// recorded override.
+	recordedBill(t, base, map[string]any{"vendor": "Dup Vendor", "reference": "DV-1", "dueDate": "2026-11-15",
+		"expenseAccountCode": "6250", "amount": 90})
+	code, body = agentCaller(t, base, billRecorder).do("bill.create", map[string]any{"vendor": "Dup Vendor",
+		"reference": "DV-1", "dueDate": "2026-11-15", "expenseAccountCode": "6250", "amount": 90})
+	if code == 200 || !strings.Contains(fmt.Sprint(body["detail"]), "DUPLICATE_BILL") {
+		t.Fatalf("BL-32 duplicate = %d %v, want DUPLICATE_BILL", code, body["detail"])
+	}
+
+	// BL-35: aging derives from the due date at the period end, whatever
+	// the stored bucket says.
+	ws := fm.must("invoice.create", map[string]any{"customer": "Late Payer", "amount": 300,
+		"dueDate": "2026-08-15", "revenueAccountCode": "4010"})
+	inv := wsFind(t, ws, "receivables", lastID(t, ws, "receivables"))
+	if inv["agingBucket"] == "Current" || inv["status"] != "Overdue" {
+		t.Fatalf("BL-35 aging of an invoice due 2026-08-15 = %v/%v, want overdue", inv["agingBucket"], inv["status"])
+	}
+}
