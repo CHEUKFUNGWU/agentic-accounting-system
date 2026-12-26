@@ -133,3 +133,13 @@ func (s *Store) SetVoucherNo(ctx context.Context, journalID, voucherNo string) e
 	}
 	return nil
 }
+
+// PanicInWrite writes inside a write transaction and panics (review P2-11).
+func (s *Store) PanicInWrite(ctx context.Context) {
+	_ = withWrite(ctx, s, func(tx *writeTx) error {
+		if _, err := tx.exec(`UPDATE entities SET legal_name = legal_name WHERE entity_code = $1`, "E1"); err != nil {
+			return err
+		}
+		panic("probe")
+	})
+}

@@ -143,6 +143,16 @@ func withWrite(ctx context.Context, s *Store, fn func(tx *writeTx) error) error 
 	// the pooled connection would return to the pool still holding the
 	// BEGIN IMMEDIATE write lock.
 	rbCtx := context.WithoutCancel(ctx)
+	// A panic inside fn rolls back and releases the connection before it
+	// propagates, so the BEGIN IMMEDIATE lock is not held until restart
+	// (REQ-0035 review P2-11).
+	defer func() {
+		if r := recover(); r != nil {
+			_, _ = tx.conn.ExecContext(rbCtx, "ROLLBACK")
+			_ = tx.conn.Close()
+			panic(r)
+		}
+	}()
 	if err := fn(tx); err != nil {
 		_, _ = tx.conn.ExecContext(rbCtx, "ROLLBACK")
 		_ = tx.conn.Close()

@@ -129,6 +129,16 @@ func withWrite(ctx context.Context, s *Store, fn func(tx *writeTx) error) error 
 			return fmt.Errorf("pgx: SET LOCAL app.tenant_id: %w", err)
 		}
 	}
+	// A panic inside fn rolls back and releases the connection before it
+	// propagates, so the entity row lock is not held (REQ-0035 review
+	// P2-11). Rollback after a commit or rollback is a no-op.
+	defer func() {
+		if r := recover(); r != nil {
+			_ = tx.Rollback()
+			_ = conn.Close()
+			panic(r)
+		}
+	}()
 	if err := fn(w); err != nil {
 		_ = tx.Rollback()
 		_ = conn.Close()

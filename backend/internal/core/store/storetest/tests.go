@@ -1370,3 +1370,27 @@ func testResolveMissAuditsNothing(t *testing.T, newStore func(t *testing.T) stor
 		t.Fatalf("a resolve that found nothing left audit rows %+v", rows)
 	}
 }
+
+// testPanicInWrite: a panic inside a write transaction propagates, and the
+// transaction is released, so the next write commits at once instead of
+// waiting on a lock the panicked transaction still holds (review P2-11).
+func testPanicInWrite(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, hooks := open(t, newStore)
+	mustSeed(t, hooks, "E1")
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("the probe's panic did not propagate")
+			}
+		}()
+		hooks.PanicInWrite(ctx)
+	}()
+	writeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := st.AppendAudit(writeCtx, store.AuditRecord{LogID: "log-after-panic", Position: "GL_ACCOUNTANT",
+		PrincipalKey: "p", Tool: "probe", Outcome: "OK", ParamsJSON: "{}", DocumentSHA256s: "[]",
+		CreatedAt: "2026-10-12T08:00:00+00:00"}); err != nil {
+		t.Fatalf("write after a panicked transaction: %v", err)
+	}
+}
