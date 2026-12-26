@@ -234,7 +234,10 @@ type Store interface {
 
 	// Reference data (core/ledger.py). `at` stamps the row's created_at when
 	// a row is created.
-	UpsertAccount(ctx context.Context, entityCode string, payload ledger.AccountPayload, at string) (ledger.Account, error)
+	// UpsertAccount refuses to change the type, normal balance or control
+	// flag of an account with posted lines, and writes audit (when not nil)
+	// in the same transaction with the before and after rows as its params.
+	UpsertAccount(ctx context.Context, entityCode string, payload ledger.AccountPayload, at string, audit *AuditRecord) (ledger.Account, error)
 	ListTaxCodes(ctx context.Context, entityCode string) ([]TaxCode, error)
 	UpsertTaxCode(ctx context.Context, entityCode string, code TaxCode, at string) error
 	ListCounterparties(ctx context.Context, entityCode, counterpartyType string) ([]ledger.Counterparty, error)
@@ -427,6 +430,10 @@ type SaveJournalCommand struct {
 	// principal/entity/payload receipt is inserted in the same transaction.
 	// A present receipt replays its stored outcome and writes nothing.
 	Receipt *SaveReceipt
+	// Audit, when set, is the mcp_audit_logs row of the tool call this save
+	// serves, inserted in the same transaction: the write and its audit row
+	// commit or roll back together (C07, REQ-0035 review P1-8).
+	Audit *AuditRecord
 }
 
 // SaveReceipt is the idempotency receipt a SaveJournal transaction carries
@@ -611,6 +618,8 @@ type ClaimDocumentForProposalCommand struct {
 	// At is the command's timestamp (ISO) for the draft's created_at and
 	// the document's posted_at. The store has no clock.
 	At string
+	// Audit is the tool call's audit row, written in the same transaction.
+	Audit *AuditRecord
 }
 
 // ---------------------------------------------------------------------------

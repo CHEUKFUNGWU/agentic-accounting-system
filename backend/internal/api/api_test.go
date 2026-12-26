@@ -129,6 +129,7 @@ func newServerWith(t testing.TB, o apitest.Options, postgres bool) (string, func
 	}
 	o.Hooks.Close = closeAll
 	o.Hooks.Settle = func(ctx context.Context) error { return nil }
+	o.Hooks.Store = st
 	t.Cleanup(func() {
 		if !closed {
 			_ = closeAll(context.Background())

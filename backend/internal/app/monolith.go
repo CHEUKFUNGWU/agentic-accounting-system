@@ -194,14 +194,23 @@ func (s *MonolithService) Execute(ctx context.Context, actor WorkspaceActor, act
 		return nil, wsErr("STALE_REVISION: Another session changed this workspace. Refresh before retrying.", 409)
 	}
 	allowed := false
+	granted := map[string]bool{}
 	for _, a := range positions.MonolithCommands(actor.Position) {
+		granted[a] = true
 		if a == action {
 			allowed = true
-			break
 		}
 	}
-	if !allowed && (action == "bill.void" || action == "bill.reject") && actor.Position.PositionID == "FINANCE_MANAGER" {
-		allowed = true
+	if actor.Position.PositionID == "FINANCE_MANAGER" {
+		granted["bill.void"], granted["bill.reject"] = true, true
+		if action == "bill.void" || action == "bill.reject" {
+			allowed = true
+		}
+	}
+	// BL-31: a principal whose command set mixes payables recording with
+	// payment or bank reconciliation runs nothing (review P1-2).
+	if err := workflow.ValidateDutySeparation(granted); err != nil {
+		return nil, wsErr(err.Error(), 403)
 	}
 	if !allowed {
 		if action == "period.lock" || action == "period.unlock" {
@@ -250,8 +259,16 @@ func (s *MonolithService) Execute(ctx context.Context, actor WorkspaceActor, act
 			}
 		}
 	}
-	if err := s.applyCommand(state, action, payload, &actor); err != nil {
-		return nil, err
+	if actor.IsHuman {
+		if err := s.applyCommand(state, action, payload, &actor); err != nil {
+			return nil, err
+		}
+	} else {
+		next, err := s.applyAgentCommand(state, action, payload, &actor)
+		if err != nil {
+			return nil, err
+		}
+		state = next
 	}
 	if selfApproved {
 		if list, ok := state["payables"].([]any); ok {
@@ -284,6 +301,163 @@ func (s *MonolithService) Execute(ctx context.Context, actor WorkspaceActor, act
 	state["revision"] = json.Number(strconv.FormatInt(revision+1, 10))
 	s.deriveWorkspaceView(state)
 	return state, nil
+}
+
+// applyAgentCommand runs a command for a principal that is not a person
+// (review P1-1). Posting is approval, so an agent never posts: a command that
+// would post to the ledger is recorded instead as a Draft proposal carrying
+// the command, which a human posts through journal.review. A command that
+// posts nothing (a reconciliation, a budget) applies as before. The command
+// is first run on a copy, so an invalid command fails exactly as it would
+// have, and the copy's side effects are discarded when it becomes a proposal.
+func (s *MonolithService) applyAgentCommand(state map[string]any, action string, p map[string]any, actor *WorkspaceActor) (map[string]any, error) {
+	probe, err := cloneWorkspace(state)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.applyCommand(probe, action, p, actor); err != nil {
+		return nil, err
+	}
+	posted := newPostedEntries(state, probe)
+	if len(posted) == 0 {
+		return probe, nil
+	}
+	var lines []any
+	for _, e := range posted {
+		entryLines, _ := e["lines"].([]any)
+		for _, raw := range entryLines {
+			l, _ := raw.(map[string]any)
+			lines = append(lines, map[string]any{
+				"accountCode": l["accountCode"], "debit": l["debit"], "credit": l["credit"], "description": l["description"],
+			})
+		}
+	}
+	first := posted[0]
+	entry, err := s.appendEntry(state, actor, first["memo"], first["reference"], lines, first["date"], "Agent Proposal", "Draft", nil)
+	if err != nil {
+		return nil, err
+	}
+	entry["proposal"] = map[string]any{"action": action, "payload": p}
+	s.audit(state, actor, "Journal Entry", "Propose Posting", entry["id"].(string),
+		"Proposed "+action+" for human review; nothing posted", wsZero)
+	return state, nil
+}
+
+// postProposal is journal.review for an agent's proposal: the reviewer posts
+// the proposed command as its maker would have run it, against the current
+// workspace, so every check runs again. The reviewer approves the lines they
+// saw: if the command would now post anything else, nothing is posted.
+func (s *MonolithService) postProposal(state, record, proposal map[string]any, reviewer *WorkspaceActor) error {
+	action, _ := proposal["action"].(string)
+	payload, _ := proposal["payload"].(map[string]any)
+	if reviewer == nil {
+		return wsErr("HUMAN_REVIEW_REQUIRED", 403)
+	}
+	if action == "" || payload == nil {
+		return wsInvalidPayload()
+	}
+	makerKey, _ := record["createdByPrincipalKey"].(string)
+	makerPos, _ := record["createdByPosition"].(string)
+	position, ok := positions.POSITIONS[makerPos]
+	if !ok || makerKey == "" {
+		return wsErr("INVALID_PROPOSAL: The proposal does not name its maker.", 409)
+	}
+	maker := WorkspaceActor{PrincipalKey: makerKey, Position: position}
+	list, _ := state["journalEntries"].([]any)
+	filtered := make([]any, 0, len(list))
+	for _, raw := range list {
+		if m, ok := raw.(map[string]any); ok && m["id"] == record["id"] {
+			continue
+		}
+		filtered = append(filtered, raw)
+	}
+	state["journalEntries"] = filtered
+	before, err := cloneWorkspace(state)
+	if err != nil {
+		return err
+	}
+	if err := s.applyCommand(state, action, payload, &maker); err != nil {
+		return err
+	}
+	posted := newPostedEntries(before, state)
+	proposed, _ := record["lines"].([]any)
+	var postedLines []any
+	for _, e := range posted {
+		l, _ := e["lines"].([]any)
+		postedLines = append(postedLines, l...)
+	}
+	if !sameLines(proposed, postedLines) {
+		return wsErr("PROPOSAL_CHANGED: The workspace changed since the agent proposed this posting; ask it to propose again.", 409)
+	}
+	for _, e := range posted {
+		e["reviewedByPrincipalKey"] = reviewer.PrincipalKey
+		e["proposalId"] = record["id"]
+	}
+	s.audit(state, reviewer, "Journal Entry", "Post Proposal", fmt.Sprint(record["id"]),
+		"Human operator reviewed and posted the agent's "+action+" proposal", wsZero)
+	return nil
+}
+
+func cloneWorkspace(state map[string]any) (map[string]any, error) {
+	raw, err := json.Marshal(state)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// newPostedEntries lists the posted journal entries in after that before
+// does not hold.
+func newPostedEntries(before, after map[string]any) []map[string]any {
+	seen := map[any]bool{}
+	if list, ok := before["journalEntries"].([]any); ok {
+		for _, raw := range list {
+			if m, ok := raw.(map[string]any); ok {
+				seen[m["id"]] = true
+			}
+		}
+	}
+	var out []map[string]any
+	if list, ok := after["journalEntries"].([]any); ok {
+		for _, raw := range list {
+			m, ok := raw.(map[string]any)
+			if ok && !seen[m["id"]] && m["status"] == "Posted" {
+				out = append(out, m)
+			}
+		}
+	}
+	return out
+}
+
+// sameLines compares two line lists as multisets of account and amounts.
+func sameLines(a, b []any) bool {
+	key := func(raw any) string {
+		l, _ := raw.(map[string]any)
+		dr, _ := wsMoneyDefault(l, "debit", wsZero)
+		cr, _ := wsMoneyDefault(l, "credit", wsZero)
+		return fmt.Sprint(l["accountCode"]) + "|" + dr.String() + "|" + cr.String()
+	}
+	if len(a) != len(b) {
+		return false
+	}
+	count := map[string]int{}
+	for _, l := range a {
+		count[key(l)]++
+	}
+	for _, l := range b {
+		k := key(l)
+		if count[k] == 0 {
+			return false
+		}
+		count[k]--
+	}
+	return true
 }
 
 func workspaceDigest(key, action string, payload map[string]any) string {
@@ -601,10 +775,16 @@ func (s *MonolithService) appendEntry(state map[string]any, actor *WorkspaceActo
 			desc = fmt.Sprint(memoVal)
 		}
 		desc = truncateRunes(desc, 500)
-		normalized = append(normalized, map[string]any{
+		row := map[string]any{
 			"id": s.newUUID(), "accountCode": acct["code"], "accountName": acct["name"],
 			"description": desc, "debit": wsNum(dr), "credit": wsNum(cr),
-		})
+		}
+		// A control-account line keeps its allocation so a draft is settled
+		// against the same document when a reviewer posts it (review P0-1).
+		if alloc, ok := line["allocation"].(map[string]any); ok && alloc != nil {
+			row["allocation"] = alloc
+		}
+		normalized = append(normalized, row)
 	}
 	if !totalDr.Equal(totalCr) || totalDr.Cmp(wsZero) <= 0 {
 		return nil, wsErr("UNBALANCED_ENTRY: Journal debits and credits must be equal and positive.")
@@ -860,6 +1040,66 @@ func reversalLinesForEntry(entry map[string]any, reason string) ([]any, error) {
 		})
 	}
 	return out, nil
+}
+
+// billOriginalEntry finds the posted entry that recorded a bill, so a void
+// or rejection reverses that entry and nothing else (review P1-3). A bill
+// recorded since the fix names its entry. An older bill falls back to its
+// memo and reference, and only when exactly one entry that is not already
+// reversed matches and credits 2010 with the bill amount.
+func billOriginalEntry(state, bill map[string]any) (map[string]any, error) {
+	mismatch := wsErr("ORIGINAL_ENTRY_MISMATCH: The reversal must link bill "+fmt.Sprint(bill["id"])+"'s original entry.", 409)
+	amount, err := wsMoney(bill["amount"], false, true)
+	if err != nil {
+		return nil, err
+	}
+	creditsBill := func(entry map[string]any) bool {
+		lines, _ := entry["lines"].([]any)
+		for _, raw := range lines {
+			l, _ := raw.(map[string]any)
+			if l == nil || l["accountCode"] != "2010" {
+				continue
+			}
+			cr, err := wsMoneyDefault(l, "credit", wsZero)
+			if err == nil && cr.Equal(amount) {
+				return true
+			}
+		}
+		return false
+	}
+	entries, _ := state["journalEntries"].([]any)
+	if id, _ := bill["originalEntryId"].(string); id != "" {
+		for _, raw := range entries {
+			entry, _ := raw.(map[string]any)
+			if entry == nil || entry["id"] != id {
+				continue
+			}
+			if entry["status"] != "Posted" || entry["reversedByBillId"] != nil || !creditsBill(entry) {
+				return nil, mismatch
+			}
+			return entry, nil
+		}
+		return nil, mismatch
+	}
+	var found map[string]any
+	for _, raw := range entries {
+		entry, _ := raw.(map[string]any)
+		if entry == nil || entry["status"] != "Posted" || entry["reversedByBillId"] != nil {
+			continue
+		}
+		if fmt.Sprint(entry["reference"]) != fmt.Sprint(bill["reference"]) ||
+			fmt.Sprint(entry["memo"]) != "Bill from "+fmt.Sprint(bill["vendor"]) || !creditsBill(entry) {
+			continue
+		}
+		if found != nil {
+			return nil, mismatch
+		}
+		found = entry
+	}
+	if found == nil {
+		return nil, mismatch
+	}
+	return found, nil
 }
 
 func wsMoneyDefault(m map[string]any, key string, def money.Money) (money.Money, error) {
@@ -1157,9 +1397,11 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 		}
 		wsListAppend(state, "payables", record)
 		lines, _ := s.pair(state, acct["code"].(string), "2010", amount)
-		if _, err := s.appendEntry(state, actor, "Bill from "+vendor, ref, lines, "", "Manual Entry", "Posted", nil); err != nil {
+		billEntry, err := s.appendEntry(state, actor, "Bill from "+vendor, ref, lines, "", "Manual Entry", "Posted", nil)
+		if err != nil {
 			return err
 		}
+		record["originalEntryId"] = billEntry["id"]
 		s.audit(state, actor, "Accounts Payable", "Record Bill", record["id"].(string),
 			"Recorded bill from "+vendor, amount)
 
@@ -1220,22 +1462,9 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 				reason = "Rejected"
 			}
 		}
-		var original map[string]any
-		if entries, ok := state["journalEntries"].([]any); ok {
-			for _, raw := range entries {
-				entry, _ := raw.(map[string]any)
-				if entry == nil || entry["status"] != "Posted" {
-					continue
-				}
-				if fmt.Sprint(entry["reference"]) == fmt.Sprint(record["reference"]) &&
-					fmt.Sprint(entry["memo"]) == "Bill from "+fmt.Sprint(record["vendor"]) {
-					original = entry
-					break
-				}
-			}
-		}
-		if original == nil {
-			return wsErr("ORIGINAL_ENTRY_MISMATCH: The reversal must link bill "+fmt.Sprint(record["id"])+"'s original entry.", 409)
+		original, err := billOriginalEntry(state, record)
+		if err != nil {
+			return err
 		}
 		reversal, err := reversalLinesForEntry(original, reason)
 		if err != nil {
@@ -1259,6 +1488,7 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 		}
 		record["voidReason"] = reason
 		record["voidedOriginalEntryId"] = original["id"]
+		original["reversedByBillId"] = record["id"]
 		amount, _ := wsMoney(record["amount"], false, true)
 		s.audit(state, actor, "Accounts Payable", "Resolve Bill", fmt.Sprint(record["id"]), label+" bill: "+reason, amount)
 
@@ -1313,47 +1543,89 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 				return nil
 			}
 		}
-		// An approved bill in the same amount is the payment candidate: route
-		// to the payment command (post the payable settlement, then reconcile
-		// the new book cash movement) rather than expensing it twice.
-		if amount.Cmp(wsZero) < 0 {
-			if payables, ok := state["payables"].([]any); ok {
-				for _, raw := range payables {
-					bill, _ := raw.(map[string]any)
-					if bill == nil || bill["status"] != "Approved" {
+		// A document settles automatically only when the movement names its
+		// party and exactly one such document has the amount; a same-amount
+		// document the movement does not single out is left to a person
+		// (review P1-4). Money out pays an approved bill, money in collects an
+		// open invoice (the receivables routing BL-09's domain rule has).
+		bankItem := workflow.BankItem{ID: fmt.Sprint(record["id"]), Counterparty: fmt.Sprint(record["counterparty"]),
+			BankReference: fmt.Sprint(record["bankReference"]), Description: fmt.Sprint(record["description"])}
+		collection, party, reference := "payables", "vendor", "reference"
+		if amount.Cmp(wsZero) > 0 {
+			collection, party, reference = "receivables", "customer", "id"
+		}
+		var candidates []string
+		var named []map[string]any
+		if docs, ok := state[collection].([]any); ok {
+			for _, raw := range docs {
+				doc, _ := raw.(map[string]any)
+				if doc == nil {
+					continue
+				}
+				docAmt, err := wsMoney(doc["amount"], false, true)
+				if err != nil {
+					continue
+				}
+				if collection == "payables" {
+					if doc["status"] != "Approved" || !docAmt.Equal(amount.Neg()) {
 						continue
 					}
-					billAmt, err := wsMoney(bill["amount"], false, true)
-					if err != nil || !billAmt.Equal(amount.Neg()) {
+				} else {
+					paid, _ := wsMoney(doc["paidAmount"], false, true)
+					if doc["status"] == "Paid" || !docAmt.Sub(paid).Equal(amount) {
 						continue
 					}
-					lines, _ := s.pair(state, "2010", "1010", billAmt)
-					entry, err := s.appendEntry(state, actor, "Payment to "+fmt.Sprint(bill["vendor"]),
-						fmt.Sprint(bill["reference"]), lines, "", "Manual Entry", "Posted", nil)
-					if err != nil {
-						return err
-					}
-					bill["status"] = "Paid"
-					var ledgerID any
-					if list, ok := state["ledgerCashItems"].([]any); ok {
-						for _, lraw := range list {
-							li, _ := lraw.(map[string]any)
-							if li != nil && li["entryId"] == entry["id"] {
-								ledgerID = li["id"]
-								break
-							}
-						}
-					}
-					if ledgerID == nil {
-						return wsInvalidPayload()
-					}
-					if err := s.reconcile(state, actor, record["id"], ledgerID); err != nil {
-						return err
-					}
-					resolveBankExceptionTask(state, record["id"])
-					return nil
+				}
+				candidates = append(candidates, fmt.Sprint(doc["id"]))
+				if workflow.CounterpartyMatches(bankItem, fmt.Sprint(doc[party]), fmt.Sprint(doc[reference])) {
+					named = append(named, doc)
 				}
 			}
+		}
+		if len(named) != 1 && len(candidates) > 0 {
+			return wsErr("COUNTERPARTY_UNMATCHED: Bank item "+bankItem.ID+" matches "+strings.Join(candidates, ", ")+
+				" by amount only; settle the right document by hand.", 409)
+		}
+		if len(named) == 1 {
+			doc := named[0]
+			var entry map[string]any
+			if collection == "payables" {
+				lines, _ := s.pair(state, "2010", "1010", amount.Neg())
+				entry, err = s.appendEntry(state, actor, "Payment to "+fmt.Sprint(doc["vendor"]),
+					fmt.Sprint(doc["reference"]), lines, "", "Manual Entry", "Posted", nil)
+				if err != nil {
+					return err
+				}
+				doc["status"] = "Paid"
+			} else {
+				lines, _ := s.pair(state, "1010", "1100", amount)
+				entry, err = s.appendEntry(state, actor, "Collection from "+fmt.Sprint(doc["customer"]),
+					fmt.Sprint(doc["id"]), lines, "", "Manual Entry", "Posted", nil)
+				if err != nil {
+					return err
+				}
+				doc["paidAmount"] = doc["amount"]
+				doc["status"] = "Paid"
+				doc["agingBucket"] = "Current"
+			}
+			var ledgerID any
+			if list, ok := state["ledgerCashItems"].([]any); ok {
+				for _, lraw := range list {
+					li, _ := lraw.(map[string]any)
+					if li != nil && li["entryId"] == entry["id"] {
+						ledgerID = li["id"]
+						break
+					}
+				}
+			}
+			if ledgerID == nil {
+				return wsInvalidPayload()
+			}
+			if err := s.reconcile(state, actor, record["id"], ledgerID); err != nil {
+				return err
+			}
+			resolveBankExceptionTask(state, record["id"])
+			return nil
 		}
 		var lines []any
 		if amount.Cmp(wsZero) < 0 {
@@ -1788,11 +2060,28 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 				}
 			}
 		}
+		if proposal, ok := record["proposal"].(map[string]any); ok {
+			return s.postProposal(state, record, proposal, actor)
+		}
 		lines, _ := record["lines"].([]any)
 		attachments, _ := record["attachments"].([]any)
 		source, _ := record["source"].(string)
+		// The subledger may have moved since drafting: revalidate the
+		// allocations against it and settle them with the posting (P0-1).
+		allocations, err := validateControlAllocations(state, lines)
+		if err != nil {
+			// A draft saved before the P0-1 fix lost its allocations; say
+			// how to recover instead of leaving it stuck.
+			if strings.Contains(err.Error(), "allocate to the document") {
+				return wsErr(err.Error() + " This draft was saved without its allocation and cannot be posted; draft the entry again.")
+			}
+			return err
+		}
 		entry, err := s.appendEntry(state, nil, record["memo"], record["reference"], lines, record["date"], source, "Posted", attachments)
 		if err != nil {
+			return err
+		}
+		if err := applyControlAllocations(state, allocations); err != nil {
 			return err
 		}
 		// Remove the original draft row.

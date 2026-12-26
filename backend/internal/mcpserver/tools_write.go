@@ -398,7 +398,7 @@ func attach_evidence(ctx context.Context, d *Dependencies, args map[string]json.
 	contentB64 := argString(args, "content_base64", "")
 	mime := argString(args, "mime", "")
 
-	snap, err := d.Store.Journal(ctx, journalID)
+	snap, err := d.scopedJournal(ctx, journalID)
 	if err != nil {
 		if store.KindOf(err) == store.KindVoucherNotFound {
 			return nil, toolerrf(CodeVoucherNotFound, "'%s'", journalID)
@@ -417,6 +417,14 @@ func attach_evidence(ctx context.Context, d *Dependencies, args map[string]json.
 		return nil, toolerrf(CodeAccountOutOfScope,
 			"這張憑證涉及 %s，不在 %s 的範圍，不可附加單據。",
 			strings.Join(outside, ", "), sess.Position.TitleZh)
+	}
+	// BL-08: only the preparer attaches evidence to a draft (REQ-0035
+	// review P1-9): a reviewer supplying the maker's evidence, or a second
+	// agent of the same position, breaks the separation the submit and
+	// void tools already enforce.
+	if snapString(snap, "created_by_principal_id") != sess.PrincipalID {
+		return nil, toolerrf(CodeNotYourVoucher, "只能為自己編制的憑證附加單據。這張由 %s 編制。",
+			snapString(snap, "created_by_principal_key"))
 	}
 	content, err := base64.StdEncoding.DecodeString(contentB64)
 	if err != nil {
@@ -455,7 +463,7 @@ func submit_voucher(ctx context.Context, d *Dependencies, args map[string]json.R
 		return nil, err
 	}
 	journalID := argString(args, "journal_id", "")
-	snap, err := d.Store.Journal(ctx, journalID)
+	snap, err := d.scopedJournal(ctx, journalID)
 	if err != nil {
 		if store.KindOf(err) == store.KindVoucherNotFound {
 			return nil, toolerrf(CodeVoucherNotFound, "'%s'", journalID)
@@ -522,7 +530,7 @@ func void_voucher(ctx context.Context, d *Dependencies, args map[string]json.Raw
 	if strings.TrimSpace(reason) == "" {
 		return nil, toolerrf(CodeReasonRequired, "作廢必須填寫理由。")
 	}
-	snap, err := d.Store.Journal(ctx, journalID)
+	snap, err := d.scopedJournal(ctx, journalID)
 	if err != nil {
 		if store.KindOf(err) == store.KindVoucherNotFound {
 			return nil, toolerrf(CodeVoucherNotFound, "'%s'", journalID)
@@ -564,7 +572,7 @@ func reverse_voucher(ctx context.Context, d *Dependencies, args map[string]json.
 	if strings.TrimSpace(reason) == "" {
 		return nil, toolerrf(CodeReasonRequired, "沖銷必須填寫理由。")
 	}
-	snap, err := d.Store.Journal(ctx, journalID)
+	snap, err := d.scopedJournal(ctx, journalID)
 	if err != nil {
 		if store.KindOf(err) == store.KindVoucherNotFound {
 			return nil, toolerrf(CodeVoucherNotFound, "'%s'", journalID)

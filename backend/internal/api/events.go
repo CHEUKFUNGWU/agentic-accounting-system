@@ -16,6 +16,7 @@ import (
 // store view the REST ledger endpoint reads, so a restart neither loses an
 // event nor replays history as if it were new.
 func (s *Server) handleEventsStream(w http.ResponseWriter, r *http.Request) {
+	p := principalFromContext(r.Context())
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		internalServerError(w)
@@ -57,6 +58,9 @@ func (s *Server) handleEventsStream(w http.ResponseWriter, r *http.Request) {
 			}
 			for _, row := range fresh {
 				seen[row.EventID] = true
+				if !inAgentScope(p, row.EntityCode) {
+					continue
+				}
 				var payload any
 				dec := json.NewDecoder(bytes.NewReader(row.Payload))
 				dec.UseNumber()

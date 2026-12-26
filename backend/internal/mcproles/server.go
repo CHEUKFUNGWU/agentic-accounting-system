@@ -63,7 +63,7 @@ func (d *Dependencies) newID() string {
 // toolDeps renders the shared tool layer's dependencies for one call.
 func (d *Dependencies) toolDeps() *mcpserver.Dependencies {
 	return &mcpserver.Dependencies{
-		Store:              d.Store,
+		Store:              auditingStore{Store: d.Store},
 		EvidenceRoot:       d.EvidenceRoot,
 		Now:                d.now,
 		NewID:              d.newID,
@@ -133,7 +133,7 @@ func buildRoleServer(position positions.Position, handlers map[string]mcpserver.
 			Name:        spec.Name,
 			Description: spec.Description,
 			InputSchema: json.RawMessage(spec.InputSchema),
-		}, callTool(spec.Name, fn, toolDeps))
+		}, callTool(spec.Name, fn, toolDeps, deps))
 	}
 	return server
 }
@@ -141,26 +141,214 @@ func buildRoleServer(position positions.Position, handlers map[string]mcpserver.
 // callTool adapts one shared implementation to the go-sdk handler
 // contract: results become the indent-2 JSON text the reference's FastMCP
 // serializes with; refusals become isError results whose text is the
-// reference SDK's wrapper form ("Error executing tool <name>: <message>")
-// — the frozen wire shape the audit row reads.
-func callTool(name string, fn mcpserver.ToolFunc, toolDeps *mcpserver.Dependencies) mcp.ToolHandler {
+// reference SDK's wrapper form ("Error executing tool <name>: <message>").
+//
+// callTool writes the call's audit row (REQ-0035 review P1-7, P1-8). It
+// audits the tool it actually runs with the arguments the SDK decoded, never
+// a second parse of the HTTP body, so a batch or a body with case-variant
+// keys cannot hide a call or name another tool. A write the tool makes
+// carries the row into the store transaction (auditingStore), so the write
+// and its audit commit together and a failed audit insert fails the call.
+func callTool(name string, fn mcpserver.ToolFunc, toolDeps *mcpserver.Dependencies, deps *Dependencies) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args, err := mcpserver.DecodeArgs(req.Params.Arguments)
-		if err != nil {
-			return errorResult(name, err), nil
+		if reached, ok := ctx.Value(reachedKey{}).(*bool); ok {
+			*reached = true
 		}
-		result, err := runToolSafe(ctx, name, fn, toolDeps, args)
-		if err != nil {
-			return errorResult(name, err), nil
+		call := &callAudit{deps: deps, tool: name, started: deps.now()}
+		if req.Params != nil {
+			call.rawArgs = req.Params.Arguments
 		}
-		text, err := mcpserver.EncodeResult(result)
-		if err != nil {
-			return errorResult(name, err), nil
-		}
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{&mcp.TextContent{Text: text}},
-		}, nil
+		ctx = context.WithValue(ctx, callAuditKey{}, call)
+		res := runCall(ctx, name, fn, toolDeps, req)
+		call.finish(ctx, res)
+		return res, nil
 	}
+}
+
+func runCall(ctx context.Context, name string, fn mcpserver.ToolFunc, toolDeps *mcpserver.Dependencies, req *mcp.CallToolRequest) *mcp.CallToolResult {
+	var raw json.RawMessage
+	if req.Params != nil {
+		raw = req.Params.Arguments
+	}
+	args, err := mcpserver.DecodeArgs(raw)
+	if err != nil {
+		return errorResult(name, err)
+	}
+	result, err := runToolSafe(ctx, name, fn, toolDeps, args)
+	if err != nil {
+		return errorResult(name, err)
+	}
+	text, err := mcpserver.EncodeResult(result)
+	if err != nil {
+		return errorResult(name, err)
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
+}
+
+type callAuditKey struct{}
+
+// reachedKey marks that a request's tools/call reached callTool, so the
+// HTTP-level fallback does not write a second row.
+type reachedKey struct{}
+
+// callAudit is one tool call's audit row in the making.
+type callAudit struct {
+	deps    *Dependencies
+	tool    string
+	rawArgs json.RawMessage
+	started time.Time
+	// written is set once a store write committed the row.
+	written bool
+}
+
+// record builds the call's row with its outcome.
+func (c *callAudit) record(ctx context.Context, outcome, errorCode, errorMessage, journalID string) (store.AuditRecord, error) {
+	session, err := mcpserver.CurrentSession(ctx)
+	if err != nil {
+		return store.AuditRecord{}, err
+	}
+	return buildAudit(c.deps, session, c.tool, c.rawArgs, outcome, errorCode, errorMessage, journalID, c.started), nil
+}
+
+// forWrite is the row a store write commits with: the call succeeded as far
+// as this write goes.
+func (c *callAudit) forWrite(ctx context.Context, journalID string) (*store.AuditRecord, error) {
+	rec, err := c.record(ctx, "OK", "", "", journalID)
+	if err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
+// finish writes the row when no store write carried it (a read, or a
+// refusal), and a refusal row when the tool failed after its write.
+func (c *callAudit) finish(ctx context.Context, res *mcp.CallToolResult) {
+	if c.written && !res.IsError {
+		return
+	}
+	outcome, code, message, journalID := outcomeOf(res)
+	rec, err := c.record(ctx, outcome, code, message, journalID)
+	if err == nil {
+		err = c.deps.Store.AppendAudit(context.WithoutCancel(ctx), rec)
+	}
+	if err != nil {
+		log.Printf("mcproles: audit row lost for %s: %v", c.tool, err)
+	}
+}
+
+// outcomeOf reads the audit outcome off a tool result.
+func outcomeOf(res *mcp.CallToolResult) (outcome, code, message, journalID string) {
+	var texts []string
+	for _, c := range res.Content {
+		if t, ok := c.(*mcp.TextContent); ok {
+			texts = append(texts, t.Text)
+		}
+	}
+	text := strings.Join(texts, " ")
+	if res.IsError {
+		code = "TOOL_REFUSED"
+		if found := refusalCodeRe.FindStringSubmatch(text); found != nil {
+			code = found[1]
+		}
+		return "REFUSED", code, clipRunes(text, 600), ""
+	}
+	var structured struct {
+		JournalID string `json:"journal_id"`
+	}
+	if err := json.Unmarshal([]byte(text), &structured); err == nil {
+		journalID = structured.JournalID
+	}
+	return "OK", "", "", journalID
+}
+
+// auditingStore hands the current tool call's audit row to the store writes
+// a tool makes, so the first committed write carries it (P1-8).
+type auditingStore struct {
+	store.Store
+}
+
+func pendingAudit(ctx context.Context) *callAudit {
+	c, _ := ctx.Value(callAuditKey{}).(*callAudit)
+	if c == nil || c.written {
+		return nil
+	}
+	return c
+}
+
+func (a auditingStore) SaveJournal(ctx context.Context, cmd store.SaveJournalCommand) (store.SaveJournalResult, error) {
+	call := pendingAudit(ctx)
+	if call == nil || cmd.Audit != nil {
+		return a.Store.SaveJournal(ctx, cmd)
+	}
+	var journalID string
+	_ = json.Unmarshal(cmd.Entry["journal_id"], &journalID)
+	rec, err := call.forWrite(ctx, journalID)
+	if err != nil {
+		return store.SaveJournalResult{}, err
+	}
+	cmd.Audit = rec
+	res, err := a.Store.SaveJournal(ctx, cmd)
+	if err == nil {
+		call.written = true
+	}
+	return res, err
+}
+
+func (a auditingStore) ClaimDocumentForProposal(ctx context.Context, cmd store.ClaimDocumentForProposalCommand) (store.ConversionResult, error) {
+	call := pendingAudit(ctx)
+	if call == nil || cmd.Audit != nil {
+		return a.Store.ClaimDocumentForProposal(ctx, cmd)
+	}
+	var journalID string
+	_ = json.Unmarshal(cmd.Draft["journal_id"], &journalID)
+	rec, err := call.forWrite(ctx, journalID)
+	if err != nil {
+		return store.ConversionResult{}, err
+	}
+	cmd.Audit = rec
+	res, err := a.Store.ClaimDocumentForProposal(ctx, cmd)
+	if err == nil {
+		call.written = true
+	}
+	return res, err
+}
+
+func (a auditingStore) RaiseException(ctx context.Context, cmd store.RaiseExceptionCommand) (store.Exception, error) {
+	call := pendingAudit(ctx)
+	if call == nil || cmd.Audit != nil {
+		return a.Store.RaiseException(ctx, cmd)
+	}
+	journalID := ""
+	if cmd.Record.JournalID != nil {
+		journalID = *cmd.Record.JournalID
+	}
+	rec, err := call.forWrite(ctx, journalID)
+	if err != nil {
+		return store.Exception{}, err
+	}
+	cmd.Audit = rec
+	res, err := a.Store.RaiseException(ctx, cmd)
+	if err == nil {
+		call.written = true
+	}
+	return res, err
+}
+
+func (a auditingStore) ResolveException(ctx context.Context, cmd store.ResolveExceptionCommand) (store.Exception, bool, error) {
+	call := pendingAudit(ctx)
+	if call == nil || cmd.Audit != nil {
+		return a.Store.ResolveException(ctx, cmd)
+	}
+	rec, err := call.forWrite(ctx, "")
+	if err != nil {
+		return store.Exception{}, false, err
+	}
+	cmd.Audit = rec
+	res, found, err := a.Store.ResolveException(ctx, cmd)
+	if err == nil && found {
+		call.written = true
+	}
+	return res, found, err
 }
 
 // runToolSafe converts a panicking tool handler into a structured refusal:
@@ -247,10 +435,11 @@ type bodyRecorder struct {
 	respBody []byte
 }
 
-// audit wraps one guarded surface: the request body is buffered back for
-// the handler, the response body captured, and one mcp_audit_logs row
-// written per tools/call. An audit failure must not break the request —
-// it is logged and swallowed (the reference's _audit contract).
+// audit wraps one guarded surface. callTool writes each tool call's row;
+// this layer writes one only for a tools/call that never reached a tool
+// (an unknown tool, a malformed request, a transport refusal), recording it
+// as REFUSED or, for an HTTP error, TRANSPORT_ERROR, never OK (P1-8). A
+// JSON-RPC batch is refused before the SDK sees it (P1-7).
 func audit(deps *Dependencies, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil {
@@ -267,25 +456,27 @@ func audit(deps *Dependencies, next http.Handler) http.Handler {
 				return
 			}
 			_ = r.Body.Close()
+			if trimmed := bytes.TrimLeft(raw, " \t\r\n"); len(trimmed) > 0 && trimmed[0] == '[' {
+				http.Error(w, "JSON-RPC batches are not accepted; send one request per call", http.StatusBadRequest)
+				return
+			}
 			r.Body = io.NopCloser(bytes.NewReader(raw))
 			rec := &bodyRecorder{reqBody: raw}
 			started := deps.now()
 			capture := &auditResponseWriter{ResponseWriter: w}
-			// The audit row is written from a defer so even a panicking
-			// tool handler leaves its trace (§3 audit-trail invariant);
-			// callTool's recover converts the panic itself into a refusal.
+			reached := false
+			ctx := context.WithValue(r.Context(), reachedKey{}, &reached)
 			defer func() {
+				if reached {
+					return
+				}
 				rec.status = capture.status
 				rec.respBody = capture.body.Bytes()
-				// The audit write runs on a cancellation-proof context (the
-				// request context dies with the handler) and never breaks
-				// the request: an audit failure must not fail work — but a
-				// lost row is a control failure, so it is logged loudly.
-				if err := writeAudit(context.WithoutCancel(r.Context()), deps, rec, started); err != nil {
+				if err := writeAudit(context.WithoutCancel(ctx), deps, rec, started); err != nil {
 					log.Printf("mcproles: audit row lost: %v", err)
 				}
 			}()
-			next.ServeHTTP(capture, r)
+			next.ServeHTTP(capture, r.WithContext(ctx))
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -317,8 +508,9 @@ func (w *auditResponseWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
-// writeAudit ports RequirePosition._audit: one row per tools/call, with
-// the redacted params, the outcome and the refusal code.
+// writeAudit records a tools/call that never reached a tool (the HTTP-level
+// fallback of audit): the outcome is REFUSED for a JSON-RPC error and
+// TRANSPORT_ERROR for an HTTP error status.
 func writeAudit(ctx context.Context, deps *Dependencies, rec *bodyRecorder, started time.Time) error {
 	var request struct {
 		Method string `json:"method"`
@@ -336,9 +528,40 @@ func writeAudit(ctx context.Context, deps *Dependencies, rec *bodyRecorder, star
 	if request.Method != "tools/call" {
 		return nil // tools/list is discovery traffic, not activity
 	}
+	session, err := mcpserver.CurrentSession(ctx)
+	if err != nil {
+		return err
+	}
+	outcome, errorCode, errorMessage := "REFUSED", "TOOL_REFUSED", ""
+	if rec.status >= 400 {
+		outcome, errorCode = "TRANSPORT_ERROR", "TRANSPORT_ERROR"
+		errorMessage = clipRunes(fmt.Sprintf("HTTP %d: %s", rec.status, strings.TrimSpace(string(rec.respBody))), 600)
+	} else {
+		var payload struct {
+			Error *json.RawMessage `json:"error"`
+		}
+		if err := json.Unmarshal(rec.respBody, &payload); err == nil && payload.Error != nil {
+			errorMessage = clipRunes(string(*payload.Error), 600)
+			if found := refusalCodeRe.FindStringSubmatch(errorMessage); found != nil {
+				errorCode = found[1]
+			}
+		}
+	}
+	tool := request.Params.Name
+	if tool == "" {
+		tool = "unknown"
+	}
+	row := buildAudit(deps, session, tool, request.Params.Arguments, outcome, errorCode, errorMessage, "", started)
+	return deps.Store.AppendAudit(ctx, row)
+}
+
+// buildAudit assembles one mcp_audit_logs row: the redacted arguments with
+// the authenticated credential, the outcome and refusal code, the entity
+// and journal the call concerned.
+func buildAudit(deps *Dependencies, session mcpserver.Session, tool string, rawArgs json.RawMessage, outcome, errorCode, errorMessage, journalID string, started time.Time) store.AuditRecord {
 	var args map[string]any
-	if len(request.Params.Arguments) > 0 {
-		dec := json.NewDecoder(bytes.NewReader(request.Params.Arguments))
+	if len(rawArgs) > 0 {
+		dec := json.NewDecoder(bytes.NewReader(rawArgs))
 		dec.UseNumber()
 		if err := dec.Decode(&args); err != nil {
 			args = map[string]any{}
@@ -347,105 +570,39 @@ func writeAudit(ctx context.Context, deps *Dependencies, rec *bodyRecorder, star
 	if args == nil {
 		args = map[string]any{}
 	}
-
-	// The identity comes from the wall's session on the context, never
-	// from the arguments.
-	session, err := mcpserver.CurrentSession(ctx)
-	if err != nil {
-		return err
-	}
-
 	documents := []string{}
 	redactedMap, _ := redact(args, &documents, 0).(map[string]any)
 	if redactedMap == nil {
 		redactedMap = map[string]any{}
 	}
 	redactedMap["_authenticated_credential_id"] = session.CredentialID
-	redacted := any(redactedMap)
-
-	outcome, errorCode, errorMessage := "OK", "", ""
-	journalID := stringArg(args, "journal_id")
-
-	var payload struct {
-		Result struct {
-			IsError bool `json:"isError"`
-			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
-		} `json:"result"`
-		Error *struct {
-			Code    int             `json:"code"`
-			Message string          `json:"message"`
-			Data    json.RawMessage `json:"data"`
-		} `json:"error"`
+	if journalID == "" {
+		journalID = stringArg(args, "journal_id")
 	}
-	if len(rec.respBody) > 0 {
-		if err := json.Unmarshal(rec.respBody, &payload); err == nil {
-			var text string
-			var texts []string
-			for _, c := range payload.Result.Content {
-				if c.Type == "text" {
-					texts = append(texts, c.Text)
-				}
-			}
-			text = strings.Join(texts, " ")
-			if payload.Result.IsError || payload.Error != nil {
-				outcome = "REFUSED"
-				if text == "" && payload.Error != nil {
-					raw, _ := json.Marshal(payload.Error)
-					text = string(raw)
-				}
-				errorMessage = clipRunes(text, 600)
-				if found := refusalCodeRe.FindStringSubmatch(text); found != nil {
-					errorCode = found[1]
-				} else {
-					errorCode = "TOOL_REFUSED"
-				}
-			} else if text != "" {
-				// A success may carry the created journal's ID.
-				var structured struct {
-					JournalID string `json:"journal_id"`
-				}
-				if err := json.Unmarshal([]byte(text), &structured); err == nil && structured.JournalID != "" {
-					journalID = structured.JournalID
-				}
-			}
-		}
-	}
-
-	paramsJSON, err := json.Marshal(redacted)
+	paramsJSON, err := json.Marshal(redactedMap)
 	if err != nil {
 		paramsJSON = []byte("{}")
 	}
 	docJSON, _ := json.Marshal(documents)
-	created := isoOfAudit(deps.now())
-	duration := deps.now().Sub(started).Milliseconds()
-
 	entityCode := stringArg(args, "entity_code")
 	if entityCode == "" {
 		entityCode = mcpserver.DefaultEntity
 	}
-	tool := request.Params.Name
-	if tool == "" {
-		tool = "unknown"
-	}
-	var errCodePtr, errMsgPtr *string
+	var errCodePtr, errMsgPtr, entityPtr, journalPtr *string
 	if errorCode != "" {
 		errCodePtr = &errorCode
 	}
 	if errorMessage != "" {
 		errMsgPtr = &errorMessage
 	}
-	var entityPtr, journalPtr *string
 	if entityCode != "" {
 		entityPtr = &entityCode
 	}
 	if journalID != "" {
 		journalPtr = &journalID
 	}
-	durationPtr := duration
-	return deps.Store.AppendAudit(ctx, store.AuditRecord{
+	duration := deps.now().Sub(started).Milliseconds()
+	return store.AuditRecord{
 		LogID:           deps.newID(),
 		Position:        session.Position.PositionID,
 		PrincipalKey:    session.PrincipalKey,
@@ -457,9 +614,9 @@ func writeAudit(ctx context.Context, deps *Dependencies, rec *bodyRecorder, star
 		JournalID:       journalPtr,
 		ParamsJSON:      clipRunes(string(paramsJSON), 4000),
 		DocumentSHA256s: string(docJSON),
-		DurationMs:      &durationPtr,
-		CreatedAt:       created,
-	})
+		DurationMs:      &duration,
+		CreatedAt:       isoOfAudit(deps.now()),
+	}
 }
 
 // redact ports _redact: file content becomes its sha256, long strings are

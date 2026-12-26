@@ -51,6 +51,9 @@ type SuiteHooks interface {
 	// FailLineInsert makes the insert of one posted journal_lines row fail
 	// inside the posting transaction (B04); the returned func removes it.
 	FailLineInsert(ctx context.Context, journalID string, lineNumber int) (func() error, error)
+	// SetVoucherNo overwrites one journal's voucher_no, to probe the
+	// database's own uniqueness rule (review P1-6).
+	SetVoucherNo(ctx context.Context, journalID, voucherNo string) error
 }
 
 // RunSuite runs every behavioral assertion against one adapter. newStore
@@ -63,6 +66,7 @@ func RunSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 	t.Run("PostVoucherRefusals", func(t *testing.T) { testPostVoucherRefusals(t, newStore) })
 	t.Run("ReversalAtomic", func(t *testing.T) { testReversalAtomic(t, newStore) })
 	t.Run("ChainProgression", func(t *testing.T) { testChainProgression(t, newStore) })
+	t.Run("VoucherNumberSurvivesReversal", func(t *testing.T) { testVoucherNumberSurvivesReversal(t, newStore) })
 	t.Run("TamperedChainFails", func(t *testing.T) { testTamperedChainFails(t, newStore) })
 	t.Run("ConcurrentPostingSerializes", func(t *testing.T) { testConcurrentPosting(t, newStore) })
 	t.Run("ClaimDocumentCapture", func(t *testing.T) { testClaimDocument(t, newStore) })
@@ -72,6 +76,7 @@ func RunSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 	t.Run("ReceiptsIdempotent", func(t *testing.T) { testReceipts(t, newStore) })
 	t.Run("AuditAppendQuery", func(t *testing.T) { testAudit(t, newStore) })
 	t.Run("ExceptionsQueue", func(t *testing.T) { testExceptions(t, newStore) })
+	t.Run("ResolveMissAuditsNothing", func(t *testing.T) { testResolveMissAuditsNothing(t, newStore) })
 	t.Run("AuthLookups", func(t *testing.T) { testAuthLookups(t, newStore) })
 	t.Run("BackupRestoreRoundTrip", func(t *testing.T) { testBackupRestore(t, newStore) })
 	t.Run("B04FailureMidPostingRollsBack", func(t *testing.T) { testB04FailureMidPosting(t, newStore) })

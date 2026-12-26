@@ -125,3 +125,11 @@ func (s *Store) SeedApiCredential(ctx context.Context, c store.ApiCredential, to
 	}
 	return nil
 }
+
+// SetVoucherNo overwrites one journal's voucher_no (review P1-6 probe).
+func (s *Store) SetVoucherNo(ctx context.Context, journalID, voucherNo string) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE journal_entries SET voucher_no = $1 WHERE journal_id = $2`, voucherNo, journalID); err != nil {
+		return fmt.Errorf("pgx: set voucher_no: %w", err)
+	}
+	return nil
+}

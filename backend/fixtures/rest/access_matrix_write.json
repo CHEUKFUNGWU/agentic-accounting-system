@@ -592,35 +592,20 @@
   },
   {
    "name": "fm bot chart upsert",
-   "status": 200,
+   "status": 403,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "content-type": "application/json"
    },
    "body": {
-    "account": {
-     "account_code": "6998",
-     "account_id": "AU-OPC-01:6998",
-     "account_name": "Bot-created account",
-     "account_type": "EXPENSE",
-     "allow_manual_je": true,
-     "cash_flow_activity": "OPERATING_WC",
-     "fs_category": "OPEX",
-     "is_active": true,
-     "is_control_account": false,
-     "normal_balance": "DEBIT",
-     "parent_account_id": null,
-     "statement_ref": "TB",
-     "tax_code_default": null
-    }
+    "detail": "HUMAN_REVIEW_REQUIRED: Chart of accounts changes are made by a person."
    }
   },
   {
    "name": "chart after upsert",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "accounts": [
@@ -820,21 +805,6 @@
       "tax_code_default": null
      },
      {
-      "account_code": "6998",
-      "account_id": "AU-OPC-01:6998",
-      "account_name": "Bot-created account",
-      "account_type": "EXPENSE",
-      "allow_manual_je": true,
-      "cash_flow_activity": "OPERATING_WC",
-      "fs_category": "OPEX",
-      "is_active": true,
-      "is_control_account": false,
-      "normal_balance": "DEBIT",
-      "parent_account_id": null,
-      "statement_ref": "TB",
-      "tax_code_default": null
-     },
-     {
       "account_code": "6999",
       "account_id": "AU-OPC-01:6999",
       "account_name": "Provision expense",
@@ -881,8 +851,8 @@
    "name": "trial-balance after upsert",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "entity_code": "AU-OPC-01",
@@ -1118,23 +1088,6 @@
       "period_credit": "0.0000",
       "period_debit": "0.0000",
       "statement_ref": "FA"
-     },
-     {
-      "account_code": "6998",
-      "account_name": "Bot-created account",
-      "account_type": "EXPENSE",
-      "adjustment_credit": "0.0000",
-      "adjustment_debit": "0.0000",
-      "closing": "0.0000",
-      "closing_side": "DEBIT",
-      "display_balance": "0.0000",
-      "fs_category": "OPEX",
-      "normal_balance": "DEBIT",
-      "opening": "0.0000",
-      "opening_side": "DEBIT",
-      "period_credit": "0.0000",
-      "period_debit": "0.0000",
-      "statement_ref": "TB"
      },
      {
       "account_code": "6999",

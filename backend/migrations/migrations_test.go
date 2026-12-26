@@ -32,8 +32,10 @@ const (
 	// generator never imported the auth module, never wrote receipts and
 	// never persisted an event — so those tables sit deliberately outside the
 	// comparison and are asserted separately (assertReceiptsTable,
-	// assertAuthTables, assertOutboxTables).
-	finalGoVersion = 9
+	// assertAuthTables, assertOutboxTables). 0010 adds the unique voucher
+	// number index on journal_entries (REQ-0035 review P1-6), asserted by
+	// the store suite's VoucherNumberSurvivesReversal.
+	finalGoVersion = 10
 )
 
 // newBehaviourTables are the migration-set tables with no fixture
@@ -152,7 +154,7 @@ func canonicalSchema(t *testing.T, db *sql.DB) []string {
 			// An index belongs to its table: skip the new-behaviour tables'
 			// indexes (0008's token_hash UNIQUE, principal/session/event
 			// indexes) together with the tables themselves.
-			if belongsToNewBehaviourTable(sqlText.String) {
+			if belongsToNewBehaviourTable(sqlText.String) || newBehaviourIndexes[name] {
 				continue
 			}
 			out = append(out, compactWhitespace(sqlText.String))
@@ -165,6 +167,12 @@ func canonicalSchema(t *testing.T, db *sql.DB) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// newBehaviourIndexes are indexes a NEW-behaviour migration adds to a fixture
+// table; like the new tables they sit outside the fixture comparison.
+var newBehaviourIndexes = map[string]bool{
+	"ux_journal_entries_entity_voucher_no": true, // 0010 (REQ-0035 review P1-6)
 }
 
 // belongsToNewBehaviourTable reports whether an index DDL's ON clause names
@@ -851,8 +859,8 @@ func TestAdoptExistingPythonLedger(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Up after stamping: %v", err)
 	}
-	if len(results) != 3 {
-		t.Errorf("adoption applied %d migrations on a stamped-at-%d database, want 3 (0007 command_receipts, 0008 auth tables, 0009 outbox tables)", len(results), finalVersion)
+	if len(results) != 4 {
+		t.Errorf("adoption applied %d migrations on a stamped-at-%d database, want 4 (0007 command_receipts, 0008 auth tables, 0009 outbox tables, 0010 voucher number index)", len(results), finalVersion)
 	}
 	version, err := p.GetDBVersion(ctx)
 	if err != nil {

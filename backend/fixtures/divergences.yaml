@@ -5,10 +5,17 @@
 # never a whole module, never a control. Engineering-workflow §3 invariant
 # tests and control-matrix counterexamples are never divergence-eligible.
 #
+# After the P6 cutover (SRC-0031) no Python reference is left to re-record
+# from. A fix from the REQ-0035 code review (07-reviews/2026-12-27-req-0035-
+# review-fixes.md, SRC-0033) that changes a whole recorded flow registers
+# that flow here under its review ID (REV-P1-2); one that changes a single
+# recorded value re-baselines that value in place and lists it in the review
+# record.
+#
 # Schema (mechanically validated by internal/fixture.ValidateDivergences;
 # violations fail CI):
 #   entries:
-#     - finding: BL-XX        # SRC-0026 finding ID, unique per entry
+#     - finding: BL-XX        # SRC-0026 finding ID (or REV-Pn-n), unique per entry
 #       module: <fixture module>
 #       scenario: <fixture case name; the file fixtures/<module>/<scenario>.json
 #                  must exist — that case is the finding's reproduction scenario>
@@ -226,3 +233,14 @@ entries:
       only inside the posting transaction in the neutral JV-YYYY-NNNN format.
       The fixture is the finding's reproduction scenario and keeps the
       reference's draft number verbatim.
+  - finding: REV-P1-2
+    module: rest
+    scenario: monolith_flow_ar_ap
+    test: TestReviewP12ReceivablesAndPayablesFlow
+    reason: >
+      The recording has the finance manager record a bill and then pay it,
+      the separation of duties BL-31 forbids. The fix moves bill.create to
+      the payables accountant, and the P1-1 fix makes every agent posting a
+      proposal a human posts. The flow's bill steps therefore run under other
+      principals; the Go test replays the same receivables and payables flow
+      (invoice, collect, record, approve, pay, refusals) under the new rules.

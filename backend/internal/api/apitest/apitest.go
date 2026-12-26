@@ -78,6 +78,9 @@ type Hooks struct {
 	// segment (a case with a restart step, bl26_*). Without it a restart
 	// step fails: two servers may not share one data directory.
 	Close func(ctx context.Context) error
+	// Store is the server's store, for Go tests that set up state no API
+	// call can (a principal's approval thresholds). The engine never uses it.
+	Store any
 }
 
 // Options is what the engine hands a ServerFactory: everything a server needs

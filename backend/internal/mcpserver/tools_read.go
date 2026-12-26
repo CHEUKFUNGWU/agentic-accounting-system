@@ -334,7 +334,7 @@ func get_voucher(ctx context.Context, d *Dependencies, args map[string]json.RawM
 		return nil, err
 	}
 	journalID := argString(args, "journal_id", "")
-	snap, err := d.Store.Journal(ctx, journalID)
+	snap, err := d.scopedJournal(ctx, journalID)
 	if err != nil {
 		if store.KindOf(err) == store.KindVoucherNotFound {
 			return nil, toolerrf(CodeVoucherNotFound, "'%s'", journalID)
@@ -432,6 +432,7 @@ func get_reporting_pack(ctx context.Context, d *Dependencies, args map[string]js
 		Period:          period,
 		ReportingStatus: entity.ReportingStatus,
 		Rows:            rows,
+		CashFlow:        &reporting.PackCashFlowSource{Chart: chart, Lines: lines, Start: bounds.Start, End: bounds.End},
 	})
 	if err != nil {
 		return nil, err

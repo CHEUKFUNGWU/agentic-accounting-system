@@ -596,7 +596,7 @@
    "name": "download file",
    "status": 200,
    "headers": {
-    "content-type": "text/plain; charset=utf-8"
+    "content-type": "application/octet-stream"
    },
    "body": {
     "$text": "INVOICE INV-7003\nAcme Cloud Pty Ltd\nAmount due AUD 480.00\nDue 2026-11-12\n"

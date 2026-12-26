@@ -217,8 +217,8 @@ func testPostVoucherHappyPath(t *testing.T, newStore func(t *testing.T) store.St
 	}
 	// BL-36: the number is allocated at posting, first of the period, and
 	// the pre-posting draft carried none (drafts keep only their draft ID).
-	if got := strOf(t, res.Voucher["voucher_no"]); got != "JV-2026-0001" {
-		t.Fatalf("committed voucher_no = %q, want %q (neutral format, allocated at posting)", got, "JV-2026-0001")
+	if got := strOf(t, res.Voucher["voucher_no"]); got != "JV-2026-10-0001" {
+		t.Fatalf("committed voucher_no = %q, want %q (period format, allocated at posting)", got, "JV-2026-10-0001")
 	}
 
 	// The ledger lines carry the snapshot's money strings byte-identical —
@@ -412,8 +412,8 @@ func testChainProgression(t *testing.T, newStore func(t *testing.T) store.Store)
 	// BL-36 continuity: posted vouchers of one entity and period are numbered
 	// continuously (both drafts are 2026-10; a draft refusal would never
 	// have consumed a number to skip).
-	if no1, no2 := strOf(t, first.Voucher["voucher_no"]), strOf(t, second.Voucher["voucher_no"]); no1 != "JV-2026-0001" || no2 != "JV-2026-0002" {
-		t.Fatalf("voucher numbers = (%q, %q), want (JV-2026-0001, JV-2026-0002)", no1, no2)
+	if no1, no2 := strOf(t, first.Voucher["voucher_no"]), strOf(t, second.Voucher["voucher_no"]); no1 != "JV-2026-10-0001" || no2 != "JV-2026-10-0002" {
+		t.Fatalf("voucher numbers = (%q, %q), want (JV-2026-10-0001, JV-2026-10-0002)", no1, no2)
 	}
 	rep, err := st.VerifyChain(ctx, "E1")
 	if err != nil {
@@ -421,6 +421,43 @@ func testChainProgression(t *testing.T, newStore func(t *testing.T) store.Store)
 	}
 	if !rep.Valid || rep.VerifiedBlocksCount != 2 {
 		t.Fatalf("chain = %+v, want valid with 2 blocks", rep)
+	}
+}
+
+// testVoucherNumberSurvivesReversal: a voucher reversed in a later period
+// keeps its number, so the next voucher of its own period does not reuse it,
+// and the database refuses two vouchers of one entity with one number
+// (REQ-0035 review P1-6).
+func testVoucherNumberSurvivesReversal(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, hooks := open(t, newStore)
+	mustSeed(t, hooks, "E1")
+
+	saveAndPost(t, st, draftSnapshot("JV-N1", "E1", "2026-10-15", "AUD", "100.0000"))
+	last := saveAndPost(t, st, draftSnapshot("JV-N2", "E1", "2026-10-16", "AUD", "40.0000"))
+	if no := strOf(t, last.Voucher["voucher_no"]); no != "JV-2026-10-0002" {
+		t.Fatalf("second October voucher = %q, want JV-2026-10-0002", no)
+	}
+	reversal := draftSnapshot("JV-N2R", "E1", "2026-11-02", "AUD", "40.0000")
+	reversal["source_module"] = rawOf("REVERSAL")
+	reversal["reversal_of_journal_id"] = rawOf("JV-N2")
+	reversal["lines"] = rawOf([]any{
+		map[string]any{"line_number": 1, "account_code": "1110", "debit": "0.0000", "credit": "40.0000"},
+		map[string]any{"line_number": 2, "account_code": "4100", "debit": "40.0000", "credit": "0.0000"},
+	})
+	rev := saveAndPost(t, st, reversal)
+	if no := strOf(t, rev.Voucher["voucher_no"]); no != "JV-2026-11-0001" {
+		t.Fatalf("November reversal = %q, want JV-2026-11-0001", no)
+	}
+	if s := strOf(t, mustReload(t, st, "JV-N2")["status"]); s != "REVERSED" {
+		t.Fatalf("reversed original status = %q", s)
+	}
+	next := saveAndPost(t, st, draftSnapshot("JV-N3", "E1", "2026-10-20", "AUD", "10.0000"))
+	if no := strOf(t, next.Voucher["voucher_no"]); no != "JV-2026-10-0003" {
+		t.Fatalf("next October voucher = %q, want JV-2026-10-0003 (JV-2026-10-0002 is taken by the reversed voucher)", no)
+	}
+	if err := hooks.SetVoucherNo(ctx, "JV-N3", "JV-2026-10-0001"); err == nil {
+		t.Fatalf("a second JV-2026-10-0001 for E1 was stored; want the unique index to refuse it")
 	}
 }
 
@@ -509,8 +546,8 @@ func testConcurrentPosting(t *testing.T, newStore func(t *testing.T) store.Store
 	for _, r := range results {
 		numbers[strOf(t, r.Voucher["voucher_no"])] = true
 	}
-	if !numbers["JV-2026-0001"] || !numbers["JV-2026-0002"] || len(numbers) != 2 {
-		t.Fatalf("concurrent voucher numbers = %v, want {JV-2026-0001, JV-2026-0002}", numbers)
+	if !numbers["JV-2026-10-0001"] || !numbers["JV-2026-10-0002"] || len(numbers) != 2 {
+		t.Fatalf("concurrent voucher numbers = %v, want {JV-2026-10-0001, JV-2026-10-0002}", numbers)
 	}
 	for _, id := range []string{"JV-P1", "JV-P2"} {
 		snap := mustReload(t, st, id)
@@ -1310,5 +1347,28 @@ func testB04FailureMidPosting(t *testing.T, newStore func(t *testing.T) store.St
 	}
 	if len(lines) != 2 {
 		t.Fatalf("ledger lines after recovery = %d, want 2", len(lines))
+	}
+}
+
+// testResolveMissAuditsNothing: a resolve that finds no exception commits no
+// audit row, so a tool's REFUSED row is never paired with an OK one (review
+// P1-8).
+func testResolveMissAuditsNothing(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, _ := open(t, newStore)
+	_, found, err := st.ResolveException(ctx, store.ResolveExceptionCommand{
+		ExceptionID: "exc-missing", ResolvedByPrincipalKey: "p", Note: "n", At: "2026-10-12T08:00:00+00:00",
+		Audit: &store.AuditRecord{LogID: "log-resolve-miss", Position: "FINANCE_MANAGER", PrincipalKey: "p",
+			Tool: "resolve_exception", Outcome: "OK", ParamsJSON: "{}", DocumentSHA256s: "[]", CreatedAt: "2026-10-12T08:00:00+00:00"},
+	})
+	if err != nil || found {
+		t.Fatalf("resolve of a missing exception = found %v, err %v", found, err)
+	}
+	rows, err := st.AuditLogs(ctx, store.AuditQuery{Tool: "resolve_exception"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("a resolve that found nothing left audit rows %+v", rows)
 	}
 }

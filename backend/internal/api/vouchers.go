@@ -225,6 +225,10 @@ func (s *Server) handleCreateVoucher(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entityCode, period := vals["entity_code"], vals["period"]
+	if apiErr := checkEntity(principalFromContext(r.Context()), entityCode); apiErr != nil {
+		writeAPIError(w, apiErr)
+		return
+	}
 	accountingDate := vals["accounting_date"]
 	if ent, err := s.deps.Store.Entity(r.Context(), entityCode); err == nil && ent.ReportingStatus == "REVIEWED_AND_LOCKED" {
 		writeDetail(w, 400, "PERIOD_LOCKED: 該賬套已簽核封存，不可再新增憑證。")
@@ -619,9 +623,10 @@ func (s *Server) handleSubmitVoucher(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, 400, "EVIDENCE_REQUIRED_VIOLATION: 提交複核前必須附上至少一張原始單據。")
 		return
 	}
+	// A missing score counts as no confidence, as at review (P1-5).
 	confStr := snapStr(snap, "ai_confidence_score")
 	if confStr == "" {
-		confStr = "1.0000"
+		confStr = "0.0000"
 	}
 	confidence, err := money.Parse(confStr)
 	if err != nil {
@@ -1048,7 +1053,7 @@ func (s *Server) handleDownloadAttachment(w http.ResponseWriter, r *http.Request
 		writeDetail(w, 404, "ATTACHMENT_NOT_FOUND")
 		return
 	}
-	writeTextLike(w, 200, mediaTypeForPath(path, "application/octet-stream"), content)
+	writeEvidenceFile(w, path, storedDisplayName(stored), content)
 }
 
 // ---------------------------------------------------------------------------

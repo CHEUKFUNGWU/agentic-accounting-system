@@ -62,6 +62,19 @@ type PackInput struct {
 	Rows            []ledger.TrialBalanceReportRow
 	PersonalSplits  []PackSplit
 	CustomAJEs      []CustomAJE
+	// CashFlow, when set, builds the pack's cash flow statement on actual
+	// cash legs (CashFlowStatement, the BL-12/BL-18 fix) instead of the
+	// trial-balance deltas (REQ-0035 review P1-11). Every production caller
+	// sets it; the delta derivation remains for row-only callers.
+	CashFlow *PackCashFlowSource
+}
+
+// PackCashFlowSource is the ledger a pack's cash flow statement reads: the
+// chart, the posted lines and the statement window.
+type PackCashFlowSource struct {
+	Chart      []ledger.Account
+	Lines      []ledger.Line
+	Start, End string
 }
 
 // DetailScheduleItem is one row of a drill-down schedule.
@@ -165,11 +178,16 @@ func GeneratePack(in PackInput) (*Pack, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The pack's own consistency proofs read the pack's trial-balance-delta
-	// cash flow's computed_ending_cash, not the transaction-level statement;
-	// one derivation builds both, mirroring the reference's single
-	// computed_ending_cash.
-	cf, err := PackCashFlowStatement(f, in.Period, in.Currency)
+	// The pack's consistency proofs read computed_ending_cash from the cash
+	// flow statement built here: the ledger-based statement when the caller
+	// passes CashFlow (every production caller, REQ-0035 review P1-11), the
+	// trial-balance-delta derivation otherwise.
+	var cf *CashFlowStatementReport
+	if in.CashFlow != nil {
+		cf, err = CashFlowStatement(in.CashFlow.Chart, in.CashFlow.Lines, in.CashFlow.Start, in.CashFlow.End, in.Period, in.Currency)
+	} else {
+		cf, err = PackCashFlowStatement(f, in.Period, in.Currency)
+	}
 	if err != nil {
 		return nil, err
 	}

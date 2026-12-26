@@ -398,7 +398,7 @@
    "name": "download receipt",
    "status": 200,
    "headers": {
-    "content-type": "text/plain; charset=utf-8"
+    "content-type": "application/octet-stream"
    },
    "body": {
     "$text": "RECEIPT AU-OPC-01\nSaaS subscription invoice INV-7002\nAmount AUD 200.00\nThank you.\n"

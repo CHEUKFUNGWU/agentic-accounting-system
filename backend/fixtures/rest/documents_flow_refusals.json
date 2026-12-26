@@ -221,12 +221,12 @@
   },
   {
    "name": "unknown entity",
-   "status": 404,
+   "status": 403,
    "headers": {
     "content-type": "application/json"
    },
    "body": {
-    "detail": "ENTITY_NOT_FOUND: 'XX-00'"
+    "detail": "ENTITY_OUT_OF_SCOPE: Agents work in AU-OPC-01 only."
    }
   },
   {

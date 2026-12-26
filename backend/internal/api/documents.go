@@ -71,6 +71,13 @@ func (s *Server) handleCreateDocument(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, errValidation(details))
 		return
 	}
+	if apiErr := checkEntity(principalFromContext(r.Context()), entityCode); apiErr != nil {
+		writeAPIError(w, apiErr)
+		if file != nil {
+			_ = file.Close()
+		}
+		return
+	}
 	defer file.Close()
 	p := principalFromContext(r.Context())
 	docType := strings.ToUpper(func() string {
@@ -328,5 +335,5 @@ func (s *Server) handleDownloadDocument(w http.ResponseWriter, r *http.Request) 
 		writeDetail(w, 404, "ATTACHMENT_NOT_FOUND")
 		return
 	}
-	writeTextLike(w, 200, mediaTypeForPath(path, doc.Mime), content)
+	writeEvidenceFile(w, path, storedDisplayName(doc.StoredName), content)
 }

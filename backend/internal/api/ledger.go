@@ -12,6 +12,8 @@ import (
 
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/app"
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/domain/ledger"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/domain/reporting"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/money"
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/store"
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/mcpserver"
 )
@@ -68,9 +70,27 @@ func (s *Server) handleChart(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"accounts": chart})
 }
 
+// handlePutAccount changes the chart of accounts. It is a person's change
+// (REQ-0035 review P1-10): control-account isolation and every statement
+// read the chart, so an agent may not rewrite it. The entity must exist, an
+// account with posted lines keeps its type, normal balance and control
+// flag, and the change is audited in its own transaction.
 func (s *Server) handlePutAccount(w http.ResponseWriter, r *http.Request) {
 	entity := chi.URLParam(r, "entityCode")
 	code := chi.URLParam(r, "accountCode")
+	p := principalFromContext(r.Context())
+	if p == nil || !p.Row.IsHuman {
+		writeDetail(w, http.StatusForbidden, "HUMAN_REVIEW_REQUIRED: Chart of accounts changes are made by a person.")
+		return
+	}
+	if _, err := s.deps.Store.Entity(r.Context(), entity); err != nil {
+		if store.KindOf(err) == store.KindEntityNotFound {
+			writeDetail(w, http.StatusNotFound, "ENTITY_NOT_FOUND: '"+entity+"'")
+			return
+		}
+		internalServerError(w)
+		return
+	}
 	body, _, ae := decodeJSONObject(w, r)
 	if ae != nil {
 		writeAPIError(w, ae)
@@ -87,7 +107,12 @@ func (s *Server) handlePutAccount(w http.ResponseWriter, r *http.Request) {
 		internalServerError(w)
 		return
 	}
-	acct, err := s.deps.Store.UpsertAccount(r.Context(), entity, payload, pyISO(s.deps.now()))
+	entityCode := entity
+	audit := &store.AuditRecord{
+		LogID: s.deps.newID(), Position: p.Position.PositionID, PrincipalKey: p.Row.PrincipalKey,
+		Tool: "rest:put_account", Outcome: "OK", EntityCode: &entityCode, CreatedAt: pyISO(s.deps.now()),
+	}
+	acct, err := s.deps.Store.UpsertAccount(r.Context(), entity, payload, pyISO(s.deps.now()), audit)
 	if err != nil {
 		writeDetail(w, http.StatusBadRequest, ledgerErrorMessage(err))
 		return
@@ -252,6 +277,53 @@ func (s *Server) handleCashFlowBreakdown(w http.ResponseWriter, r *http.Request)
 		internalServerError(w)
 		return
 	}
+	// The buckets are the actual cash legs by counterpart category, not the
+	// gross of every noncash line of a cash entry, and an account without a
+	// mapped category refuses the report instead of landing in OTHER
+	// (REQ-0035 review P1-11, BL-18).
+	// Classify the same lines the movement counts: this entity's lines of
+	// this period, so the two tie and an old period's line cannot refuse
+	// this one.
+	periodLines, err := ledger.FilterLines(lines, ledger.LineQuery{EntityCode: entity, PeriodCode: period})
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	flows, err := reporting.ClassifyCashFlows(chart, periodLines, report.PeriodStart, report.PeriodEnd)
+	if err != nil {
+		writeDetail(w, http.StatusBadRequest, ledgerErrorMessage(err))
+		return
+	}
+	order := make([]string, 0, len(flows.ByCategory))
+	amount := map[string]money.Money{}
+	kinds := map[string]string{}
+	derived, err := money.Parse("0.0000")
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	for _, c := range flows.ByCategory {
+		net := c.Inflow.Sub(c.Outflow)
+		order = append(order, c.FSCategory)
+		amount[c.FSCategory] = net
+		derived = derived.Add(net)
+		for _, a := range chart {
+			if a.FSCategory == c.FSCategory {
+				kinds[c.FSCategory] = a.AccountType
+				break
+			}
+		}
+	}
+	if report.Inflows, report.Outflows, err = ledger.CashFlowBuckets(order, amount, kinds); err != nil {
+		internalServerError(w)
+		return
+	}
+	if derived, err = derived.Round(4, money.RoundHalfEven); err != nil {
+		internalServerError(w)
+		return
+	}
+	report.DerivedMovement = derived
+	report.Ties = derived.Equal(report.Movement)
 	if ent, err := s.deps.Store.Entity(r.Context(), entity); err == nil {
 		cur := ent.Currency
 		report.Currency = &cur
@@ -260,11 +332,14 @@ func (s *Server) handleCashFlowBreakdown(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleLedgerJournals(w http.ResponseWriter, r *http.Request) {
+	p := principalFromContext(r.Context())
 	s.journalMu.RLock()
 	journals := make([]any, 0, len(s.journalOrder))
 	for _, id := range s.journalOrder {
 		if j, ok := s.journalCache[id]; ok {
-			journals = append(journals, j)
+			if inAgentScope(p, cachedEntity(j)) {
+				journals = append(journals, j)
+			}
 		}
 	}
 	s.journalMu.RUnlock()
@@ -273,11 +348,14 @@ func (s *Server) handleLedgerJournals(w http.ResponseWriter, r *http.Request) {
 		internalServerError(w)
 		return
 	}
-	if events == nil {
-		events = []store.OutboxEventRow{}
+	scoped := []store.OutboxEventRow{}
+	for _, e := range events {
+		if inAgentScope(p, e.EntityCode) {
+			scoped = append(scoped, e)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"journals": journals, "recent_outbox_events": events,
+		"journals": journals, "recent_outbox_events": scoped,
 	})
 }
 

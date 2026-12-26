@@ -51,28 +51,29 @@ func (e *NumberError) Error() string { return e.Kind + ": " + e.Message }
 
 // FormatVoucherNumber renders the voucher number for a posted voucher.
 //
-// NEUTRAL DEFAULT (SRC-0027): "JV-<year>-<sequence>", sequence zero-padded
-// to four digits — a prefix-year-sequence form with no jurisdictional
-// connotation. The Mainland 記-XXX monthly-continuous styles and the other
-// jurisdiction formats ship as per-jurisdiction defaults in the rule packs
-// (REQ-0014 onward), which REPLACE this function; nothing else may special-
-// case the format.
+// "JV-<period>-<sequence>", sequence zero-padded to four digits: JV-2026-10-0001
+// for the monthly period 2026-10, JV-2026-Q1-0001 for a quarter. The
+// sequence restarts every period, so the number carries the period and is
+// unique per entity (owner decision 2026-12-27, REQ-0035 review P1-6,
+// SRC-0033; it replaces the year-only neutral default of SRC-0027, under
+// which JV-2026-0001 recurred every month). The jurisdiction formats ship as
+// per-jurisdiction defaults in the rule packs (REQ-0014 onward), which
+// REPLACE this function; nothing else may special-case the format.
 //
 // entityCode is part of the signature because jurisdiction packs may embed
-// it and because uniqueness is scoped per entity and period; the neutral
-// default does not render it. period is the fiscal period ("YYYY-MM"
-// monthly or "YYYY-Qn" quarterly, as the posting rules guarantee); the
-// neutral default renders the year it starts with.
+// it; this default does not render it. period is the fiscal period
+// ("YYYY-MM" monthly or "YYYY-Qn" quarterly, as the posting rules
+// guarantee).
 func FormatVoucherNumber(entityCode, period string, sequence int64) (string, error) {
 	if sequence < 1 {
 		return "", &NumberError{Kind: KindVoucherNumberInvalid,
 			Message: "voucher number sequence must be positive"}
 	}
-	if !periodHasYear(period) {
+	if !periodHasYear(period) || len(period) != 7 {
 		return "", &NumberError{Kind: KindVoucherNumberInvalid,
-			Message: "voucher number needs a period starting YYYY-MM or YYYY-Qn"}
+			Message: "voucher number needs a period YYYY-MM or YYYY-Qn"}
 	}
-	return fmt.Sprintf("JV-%s-%04d", period[:4], sequence), nil
+	return fmt.Sprintf("JV-%s-%04d", period, sequence), nil
 }
 
 // periodHasYear checks the fiscal-period forms the posting rules guarantee:

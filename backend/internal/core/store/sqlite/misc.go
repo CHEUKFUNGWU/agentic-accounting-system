@@ -17,6 +17,25 @@ import (
 // ---------------------------------------------------------------------------
 
 func (s *Store) AppendAudit(ctx context.Context, rec store.AuditRecord) error {
+	return insertAudit(func(q string, args ...any) error {
+		_, err := s.db.ExecContext(ctx, q, args...)
+		return err
+	}, rec)
+}
+
+// appendAuditTx writes a command's audit row inside its transaction; nil
+// writes nothing.
+func appendAuditTx(tx *writeTx, rec *store.AuditRecord) error {
+	if rec == nil {
+		return nil
+	}
+	return insertAudit(func(q string, args ...any) error {
+		_, err := tx.exec(q, args...)
+		return err
+	}, *rec)
+}
+
+func insertAudit(exec func(q string, args ...any) error, rec store.AuditRecord) error {
 	created := rec.CreatedAt
 	if created != "" {
 		ts, err := toTS(created)
@@ -37,7 +56,7 @@ func (s *Store) AppendAudit(ctx context.Context, rec store.AuditRecord) error {
 	if outcome == "" {
 		outcome = "OK"
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO mcp_audit_logs (log_id, position,
+	err := exec(`INSERT INTO mcp_audit_logs (log_id, position,
 		principal_key, tool, outcome, error_code, error_message, entity_code,
 		journal_id, params_json, document_sha256s, duration_ms, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

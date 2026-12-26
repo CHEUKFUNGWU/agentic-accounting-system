@@ -58,6 +58,7 @@ var (
 	ErrMissingAccountingDate   = errors.New("missing_accounting_date")             // BL-34
 	ErrDocumentAfterAccounting = errors.New("document_after_accounting_date")      // BL-34
 	ErrProvisionInputsFrozen   = errors.New("provision_inputs_frozen")             // BL-21
+	ErrCounterpartyUnmatched   = errors.New("counterparty_unmatched")              // REQ-0035 review P1-4
 	ErrAssetNotCapitalized     = errors.New("asset_not_capitalized")               // BL-11
 	ErrCapitalizationNotPosted = errors.New("capitalization_not_posted")           // BL-11
 	ErrCapitalizationMismatch  = errors.New("capitalization_amount_mismatch")      // BL-11

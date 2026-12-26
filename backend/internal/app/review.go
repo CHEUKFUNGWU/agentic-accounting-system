@@ -195,6 +195,13 @@ func (s *ReviewService) Review(ctx context.Context, actorKey, actorID, journalID
 		return ReviewResult{Status: "ERROR", Reason: authErr, StatusCode: 403}, nil
 	}
 	reviewer := authority.identity
+	// An escalated voucher waits for the CPA: a second controller with a
+	// higher limit cannot post it past the escalation (review P1-5). Any
+	// authorized reviewer may still reject it.
+	if action == "APPROVE" && currentStatus == string(voucher.StatusAwaitingCPA) && reviewer.Role != positions.RoleHumanCPA {
+		return ReviewResult{Status: "ERROR", StatusCode: 403,
+			Reason: "CPA_REVIEW_REQUIRED: Journal '" + journalID + "' is awaiting the CPA; only the CPA can approve it."}, nil
+	}
 	entityCode := snapStringValue(journal, "entity_code")
 	entity, err := s.Store.Entity(ctx, entityCode)
 	if err != nil {
@@ -237,9 +244,11 @@ func (s *ReviewService) Review(ctx context.Context, actorKey, actorID, journalID
 	if err != nil {
 		return ReviewResult{Status: "ERROR", Reason: "INVALID_AMOUNT"}, nil
 	}
+	// A voucher without a confidence score has no basis for auto-posting:
+	// treat it as zero so it escalates (fail closed, review P1-5).
 	confidenceStr := snapStringValue(journal, "ai_confidence_score")
 	if !snapBoolKeyExists(journal, "ai_confidence_score") || confidenceStr == "" {
-		confidenceStr = "0.9500"
+		confidenceStr = "0.0000"
 	}
 	confidence, err := parseMoneyStrict(confidenceStr)
 	if err != nil {

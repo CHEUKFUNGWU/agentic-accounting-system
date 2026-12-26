@@ -111,6 +111,10 @@ func (s *Server) handleReportingAJE(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entityCode := vals["entity_code"]
+	if apiErr := checkEntity(principalFromContext(r.Context()), entityCode); apiErr != nil {
+		writeAPIError(w, apiErr)
+		return
+	}
 	entity, err := s.deps.Store.Entity(r.Context(), entityCode)
 	if err != nil {
 		if store.KindOf(err) == store.KindEntityNotFound {
@@ -347,6 +351,10 @@ func (s *Server) handlePersonalExpenseSplit(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	entityCode := vals["entity_code"]
+	if apiErr := checkEntity(principalFromContext(r.Context()), entityCode); apiErr != nil {
+		writeAPIError(w, apiErr)
+		return
+	}
 	makerKey := p.Row.PrincipalKey
 	role := roleForPosition(p.Position.PositionID)
 	if !strings.HasPrefix(role, "MAKER_") {

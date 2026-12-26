@@ -150,6 +150,12 @@ func (s *Server) enforceAccess(p *Principal, r *http.Request) *apiError {
 		return nil
 	}
 	if strings.HasPrefix(path, "/api/v1/monolith/") {
+		// The payables accountant records bills through the Monolith but
+		// sees only the payables view of it (review P1-2).
+		if !pos.ReadAllAccounts && len(positions.MonolithCommands(pos)) > 0 &&
+			(path == "/api/v1/monolith/workspace" || path == "/api/v1/monolith/commands") {
+			return nil
+		}
 		if !pos.ReadAllAccounts {
 			return errDetail(http.StatusForbidden, "WORKSPACE_SCOPE_REQUIRED: Use your position-scoped MCP surface.")
 		}
