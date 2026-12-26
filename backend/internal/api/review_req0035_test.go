@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -635,5 +636,36 @@ func TestReviewP13VoidReversesItsOwnEntry(t *testing.T) {
 	b := wsFind(t, ws, "payables", second)["voidedOriginalEntryId"]
 	if a == nil || a == b {
 		t.Fatalf("voids reversed entries %v and %v, want two different originals", a, b)
+	}
+}
+
+// TestReviewP14BankExceptionNeedsTheCounterparty: a payment to one vendor no
+// longer clears another vendor's bill of the same amount.
+func TestReviewP14BankExceptionNeedsTheCounterparty(t *testing.T) {
+	base := reviewServer(t)
+	other := recordedBill(t, base, map[string]any{"vendor": "Snowflake Inc.", "reference": "SNW-1", "dueDate": "2026-11-15",
+		"expenseAccountCode": "6250", "amount": 4200})
+	founder := humanCaller(t, base, "founder-director-01")
+	founder.must("bill.approve", map[string]any{"id": other})
+	fm := humanCaller(t, base, "fm-human")
+	code, body := fm.do("bank.exception", map[string]any{"id": "BF-906"})
+	if code != 409 || !strings.Contains(fmt.Sprint(body["detail"]), "COUNTERPARTY_UNMATCHED") {
+		t.Fatalf("bank.exception with another vendor's bill = %d %v, want 409 COUNTERPARTY_UNMATCHED", code, body["detail"])
+	}
+	if s := wsFind(t, fm.workspace(), "payables", other)["status"]; s != "Approved" {
+		t.Fatalf("other vendor's bill = %v, want still Approved", s)
+	}
+	mine := recordedBill(t, base, map[string]any{"vendor": "Delaware Secretary of State", "reference": "DE-FT-Q4",
+		"dueDate": "2026-11-15", "expenseAccountCode": "6250", "amount": 4200})
+	founder.must("bill.approve", map[string]any{"id": mine})
+	ws := fm.must("bank.exception", map[string]any{"id": "BF-906"})
+	if s := wsFind(t, ws, "payables", mine)["status"]; s != "Paid" {
+		t.Fatalf("named vendor's bill = %v, want Paid", s)
+	}
+	if s := wsFind(t, ws, "payables", other)["status"]; s != "Approved" {
+		t.Fatalf("other vendor's bill = %v, want Approved", s)
+	}
+	if s := wsFind(t, ws, "bankItems", "BF-906")["status"]; s != "Matched" {
+		t.Fatalf("bank item = %v, want Matched", s)
 	}
 }

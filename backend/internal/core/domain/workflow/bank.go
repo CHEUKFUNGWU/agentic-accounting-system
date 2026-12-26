@@ -1,6 +1,9 @@
 package workflow
 
 import (
+	"strings"
+	"unicode"
+
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/money"
 )
 
@@ -154,21 +157,43 @@ func ClassifyBankException(item BankItem, ledgerItems []LedgerCashItem, bills []
 			return BankResolution{Kind: ResolveMatchLedger, MatchedLedgerID: l.ID}, nil
 		}
 	}
+	// 2b/2c. A document settles automatically only when the movement names
+	// its party and exactly one such document has the amount (review P1-4):
+	// paying vendor X must not clear vendor Y's bill of the same amount. A
+	// same-amount document that the movement does not single out is left to
+	// a person instead of being posted as an exception.
 	if item.Amount.Cmp(zero) < 0 {
-		// 2b. Money out matching an approved, unsettled bill: that is the
-		// payment recording command's posting, not an exception.
 		out := item.Amount.Neg()
+		var candidates, named []string
 		for _, b := range bills {
 			if b.Status == BillApproved && b.Amount.Equal(out) {
-				return BankResolution{Kind: ResolvePayable, DocumentID: b.ID}, nil
+				candidates = append(candidates, b.ID)
+				if CounterpartyMatches(item, b.Vendor, b.Reference) {
+					named = append(named, b.ID)
+				}
 			}
 		}
+		if len(named) == 1 {
+			return BankResolution{Kind: ResolvePayable, DocumentID: named[0]}, nil
+		}
+		if len(candidates) > 0 {
+			return BankResolution{}, unmatchedCounterparty(item.ID, candidates)
+		}
 	} else {
-		// 2c. Money in matching an open invoice: the receivables action.
+		var candidates, named []string
 		for _, r := range receivables {
 			if r.Status != "Paid" && r.Outstanding().Equal(item.Amount) {
-				return BankResolution{Kind: ResolveReceivable, DocumentID: r.ID}, nil
+				candidates = append(candidates, r.ID)
+				if CounterpartyMatches(item, r.Customer, r.ID) {
+					named = append(named, r.ID)
+				}
 			}
+		}
+		if len(named) == 1 {
+			return BankResolution{Kind: ResolveReceivable, DocumentID: named[0]}, nil
+		}
+		if len(candidates) > 0 {
+			return BankResolution{}, unmatchedCounterparty(item.ID, candidates)
 		}
 	}
 	// 3. Genuine exception: the explicit classification.
@@ -179,4 +204,54 @@ func ClassifyBankException(item BankItem, ledgerItems []LedgerCashItem, bills []
 		lines = Pair("6800", "1010", item.Amount.Neg())
 	}
 	return BankResolution{Kind: ResolvePostException, ExceptionKind: kind, Lines: lines}, nil
+}
+
+func unmatchedCounterparty(itemID string, candidates []string) error {
+	return fail(ErrCounterpartyUnmatched, "COUNTERPARTY_UNMATCHED: Bank item "+itemID+
+		" matches "+strings.Join(candidates, ", ")+" by amount only; settle the right document by hand.")
+}
+
+// partySuffixes are legal-form words that do not identify a party.
+var partySuffixes = map[string]bool{
+	"INC": true, "LLC": true, "LTD": true, "LP": true, "LLP": true, "CORP": true, "CORPORATION": true,
+	"CO": true, "PTY": true, "LIMITED": true, "PLC": true, "GMBH": true,
+}
+
+func partyWords(s string) []string {
+	var words []string
+	var cur strings.Builder
+	flush := func() {
+		if w := cur.String(); w != "" && !partySuffixes[w] {
+			words = append(words, w)
+		}
+		cur.Reset()
+	}
+	for _, r := range strings.ToUpper(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			cur.WriteRune(r)
+		} else {
+			flush()
+		}
+	}
+	flush()
+	return words
+}
+
+func normalizeParty(s string) string { return strings.Join(partyWords(s), "") }
+
+// CounterpartyMatches reports whether a bank movement names a document's
+// party: the normalized names contain one another or start with the same
+// distinctive word, or the movement's bank reference or description carries
+// the document reference.
+func CounterpartyMatches(item BankItem, party, reference string) bool {
+	bankWords, docWords := partyWords(item.Counterparty), partyWords(party)
+	bank, doc := strings.Join(bankWords, ""), strings.Join(docWords, "")
+	if len(bank) >= 3 && len(doc) >= 3 && (strings.Contains(bank, doc) || strings.Contains(doc, bank)) {
+		return true
+	}
+	if len(bankWords) > 0 && len(docWords) > 0 && len(bankWords[0]) >= 4 && bankWords[0] == docWords[0] {
+		return true
+	}
+	ref := normalizeParty(reference)
+	return len(ref) >= 4 && strings.Contains(normalizeParty(item.BankReference+" "+item.Description), ref)
 }

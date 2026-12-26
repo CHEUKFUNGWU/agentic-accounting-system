@@ -1543,47 +1543,89 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 				return nil
 			}
 		}
-		// An approved bill in the same amount is the payment candidate: route
-		// to the payment command (post the payable settlement, then reconcile
-		// the new book cash movement) rather than expensing it twice.
-		if amount.Cmp(wsZero) < 0 {
-			if payables, ok := state["payables"].([]any); ok {
-				for _, raw := range payables {
-					bill, _ := raw.(map[string]any)
-					if bill == nil || bill["status"] != "Approved" {
+		// A document settles automatically only when the movement names its
+		// party and exactly one such document has the amount; a same-amount
+		// document the movement does not single out is left to a person
+		// (review P1-4). Money out pays an approved bill, money in collects an
+		// open invoice (the receivables routing BL-09's domain rule has).
+		bankItem := workflow.BankItem{ID: fmt.Sprint(record["id"]), Counterparty: fmt.Sprint(record["counterparty"]),
+			BankReference: fmt.Sprint(record["bankReference"]), Description: fmt.Sprint(record["description"])}
+		collection, party, reference := "payables", "vendor", "reference"
+		if amount.Cmp(wsZero) > 0 {
+			collection, party, reference = "receivables", "customer", "id"
+		}
+		var candidates []string
+		var named []map[string]any
+		if docs, ok := state[collection].([]any); ok {
+			for _, raw := range docs {
+				doc, _ := raw.(map[string]any)
+				if doc == nil {
+					continue
+				}
+				docAmt, err := wsMoney(doc["amount"], false, true)
+				if err != nil {
+					continue
+				}
+				if collection == "payables" {
+					if doc["status"] != "Approved" || !docAmt.Equal(amount.Neg()) {
 						continue
 					}
-					billAmt, err := wsMoney(bill["amount"], false, true)
-					if err != nil || !billAmt.Equal(amount.Neg()) {
+				} else {
+					paid, _ := wsMoney(doc["paidAmount"], false, true)
+					if doc["status"] == "Paid" || !docAmt.Sub(paid).Equal(amount) {
 						continue
 					}
-					lines, _ := s.pair(state, "2010", "1010", billAmt)
-					entry, err := s.appendEntry(state, actor, "Payment to "+fmt.Sprint(bill["vendor"]),
-						fmt.Sprint(bill["reference"]), lines, "", "Manual Entry", "Posted", nil)
-					if err != nil {
-						return err
-					}
-					bill["status"] = "Paid"
-					var ledgerID any
-					if list, ok := state["ledgerCashItems"].([]any); ok {
-						for _, lraw := range list {
-							li, _ := lraw.(map[string]any)
-							if li != nil && li["entryId"] == entry["id"] {
-								ledgerID = li["id"]
-								break
-							}
-						}
-					}
-					if ledgerID == nil {
-						return wsInvalidPayload()
-					}
-					if err := s.reconcile(state, actor, record["id"], ledgerID); err != nil {
-						return err
-					}
-					resolveBankExceptionTask(state, record["id"])
-					return nil
+				}
+				candidates = append(candidates, fmt.Sprint(doc["id"]))
+				if workflow.CounterpartyMatches(bankItem, fmt.Sprint(doc[party]), fmt.Sprint(doc[reference])) {
+					named = append(named, doc)
 				}
 			}
+		}
+		if len(named) != 1 && len(candidates) > 0 {
+			return wsErr("COUNTERPARTY_UNMATCHED: Bank item "+bankItem.ID+" matches "+strings.Join(candidates, ", ")+
+				" by amount only; settle the right document by hand.", 409)
+		}
+		if len(named) == 1 {
+			doc := named[0]
+			var entry map[string]any
+			if collection == "payables" {
+				lines, _ := s.pair(state, "2010", "1010", amount.Neg())
+				entry, err = s.appendEntry(state, actor, "Payment to "+fmt.Sprint(doc["vendor"]),
+					fmt.Sprint(doc["reference"]), lines, "", "Manual Entry", "Posted", nil)
+				if err != nil {
+					return err
+				}
+				doc["status"] = "Paid"
+			} else {
+				lines, _ := s.pair(state, "1010", "1100", amount)
+				entry, err = s.appendEntry(state, actor, "Collection from "+fmt.Sprint(doc["customer"]),
+					fmt.Sprint(doc["id"]), lines, "", "Manual Entry", "Posted", nil)
+				if err != nil {
+					return err
+				}
+				doc["paidAmount"] = doc["amount"]
+				doc["status"] = "Paid"
+				doc["agingBucket"] = "Current"
+			}
+			var ledgerID any
+			if list, ok := state["ledgerCashItems"].([]any); ok {
+				for _, lraw := range list {
+					li, _ := lraw.(map[string]any)
+					if li != nil && li["entryId"] == entry["id"] {
+						ledgerID = li["id"]
+						break
+					}
+				}
+			}
+			if ledgerID == nil {
+				return wsInvalidPayload()
+			}
+			if err := s.reconcile(state, actor, record["id"], ledgerID); err != nil {
+				return err
+			}
+			resolveBankExceptionTask(state, record["id"])
+			return nil
 		}
 		var lines []any
 		if amount.Cmp(wsZero) < 0 {
