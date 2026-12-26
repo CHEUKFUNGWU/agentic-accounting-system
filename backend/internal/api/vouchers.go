@@ -1048,7 +1048,7 @@ func (s *Server) handleDownloadAttachment(w http.ResponseWriter, r *http.Request
 		writeDetail(w, 404, "ATTACHMENT_NOT_FOUND")
 		return
 	}
-	writeTextLike(w, 200, mediaTypeForPath(path, "application/octet-stream"), content)
+	writeEvidenceFile(w, path, storedDisplayName(stored), content)
 }
 
 // ---------------------------------------------------------------------------

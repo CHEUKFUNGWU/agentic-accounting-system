@@ -328,5 +328,5 @@ func (s *Server) handleDownloadDocument(w http.ResponseWriter, r *http.Request) 
 		writeDetail(w, 404, "ATTACHMENT_NOT_FOUND")
 		return
 	}
-	writeTextLike(w, 200, mediaTypeForPath(path, doc.Mime), content)
+	writeEvidenceFile(w, path, storedDisplayName(doc.StoredName), content)
 }

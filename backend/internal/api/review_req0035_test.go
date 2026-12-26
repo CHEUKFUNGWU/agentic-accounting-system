@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"strings"
 	"testing"
 
@@ -243,5 +245,111 @@ func TestReviewP01ReviewRevalidatesAllocation(t *testing.T) {
 	}
 	if d, _ := body["detail"].(string); !strings.Contains(d, "INVALID_ALLOCATION") {
 		t.Fatalf("review detail = %q, want INVALID_ALLOCATION", d)
+	}
+}
+
+func uploadMultipart(t *testing.T, url, bearer, filename, content string, fields map[string]string) map[string]any {
+	t.Helper()
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		_ = w.WriteField(k, v)
+	}
+	h := make(textproto.MIMEHeader)
+	h.Set("Content-Disposition", `form-data; name="file"; filename="`+filename+`"`)
+	h.Set("Content-Type", "text/html")
+	fw, _ := w.CreatePart(h)
+	_, _ = fw.Write([]byte(content))
+	_ = w.Close()
+	req, _ := http.NewRequest(http.MethodPost, url, &buf)
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+	defer resp.Body.Close()
+	out := map[string]any{}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if resp.StatusCode != 200 {
+		t.Fatalf("upload status = %d: %v", resp.StatusCode, out)
+	}
+	return out
+}
+
+// assertEvidenceDownloadInert checks that a downloaded evidence file cannot
+// run as a page on the API origin.
+func assertEvidenceDownloadInert(t *testing.T, url, cookie string) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, url, nil)
+	req.Header.Set("Cookie", cookie)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("download status = %d", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); strings.Contains(ct, "html") || strings.Contains(ct, "svg") || strings.Contains(ct, "xml") {
+		t.Fatalf("Content-Type = %q, want a type a browser does not render as a page", ct)
+	}
+	if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("X-Content-Type-Options = %q, want nosniff", got)
+	}
+	if got := resp.Header.Get("Content-Disposition"); !strings.HasPrefix(got, "attachment") {
+		t.Fatalf("Content-Disposition = %q, want attachment", got)
+	}
+	csp := resp.Header.Get("Content-Security-Policy")
+	if !strings.Contains(csp, "default-src 'none'") || !strings.Contains(csp, "sandbox") {
+		t.Fatalf("Content-Security-Policy = %q, want default-src 'none' and sandbox", csp)
+	}
+}
+
+// TestReviewP02AgentEvidenceIsNotServedAsPage: an HTML file an agent attaches
+// to its voucher, or uploads as a source document, downloads as an inert
+// attachment for the human reviewer, whatever MIME type the agent claimed.
+func TestReviewP02AgentEvidenceIsNotServedAsPage(t *testing.T) {
+	base := reviewServer(t)
+	agent := apitest.Token("ap-clerk-01")
+	resp, out := doJSON(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", prepaidDraft("html evidence"))
+	if resp.StatusCode != 200 {
+		t.Fatalf("create draft: %d %v", resp.StatusCode, out)
+	}
+	jid := voucherID(t, out)
+	payload := `<script>fetch('/api/v1/auth/me')</script>`
+	up := uploadMultipart(t, base+"/api/v1/vouchers/"+jid+"/attachments", agent, "evidence.html", payload, nil)
+	stored := up["attachment"].(map[string]any)["stored_name"].(string)
+	cookie := humanCookie(t, base, "cpa-griffin", "pw")
+	assertEvidenceDownloadInert(t, base+"/api/v1/attachments/AU-OPC-01/"+stored, cookie)
+
+	doc := uploadMultipart(t, base+"/api/v1/documents", agent, "invoice.svg", `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`,
+		map[string]string{"entity_code": "AU-OPC-01", "doc_type": "INVOICE"})
+	docID, _ := doc["document_id"].(string)
+	if docID == "" {
+		if d, ok := doc["document"].(map[string]any); ok {
+			docID, _ = d["document_id"].(string)
+		}
+	}
+	if docID == "" {
+		t.Fatalf("document upload returned no id: %v", doc)
+	}
+	assertEvidenceDownloadInert(t, base+"/api/v1/documents/"+docID+"/file", cookie)
+
+	// A receipt image still displays in place, sandboxed.
+	img := uploadMultipart(t, base+"/api/v1/vouchers/"+jid+"/attachments", agent, "receipt.png", "\x89PNG\r\n", nil)
+	imgStored := img["attachment"].(map[string]any)["stored_name"].(string)
+	req, _ := http.NewRequest(http.MethodGet, base+"/api/v1/attachments/AU-OPC-01/"+imgStored, nil)
+	req.Header.Set("Cookie", cookie)
+	got, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("download png: %v", err)
+	}
+	got.Body.Close()
+	if ct, cd := got.Header.Get("Content-Type"), got.Header.Get("Content-Disposition"); ct != "image/png" || !strings.HasPrefix(cd, "inline") {
+		t.Fatalf("png download = %q %q, want image/png inline", ct, cd)
+	}
+	if csp := got.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "sandbox") {
+		t.Fatalf("png CSP = %q, want sandbox", csp)
 	}
 }

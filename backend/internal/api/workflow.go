@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"mime"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -345,6 +346,14 @@ func (s *Server) saveAttachment(entity, filename string, content []byte, content
 	}, nil
 }
 
+// storedDisplayName drops the content-hash prefix saveAttachment adds.
+func storedDisplayName(stored string) string {
+	if i := strings.IndexByte(stored, '-'); i == 16 {
+		return stored[i+1:]
+	}
+	return stored
+}
+
 func (s *Server) attachmentPath(entity, storedName string) (string, bool) {
 	if strings.ContainsAny(storedName, "/\\") || strings.HasPrefix(storedName, ".") {
 		return "", false
@@ -372,14 +381,46 @@ func (s *Server) attachmentPath(entity, storedName string) (string, bool) {
 	return pAbs, true
 }
 
-func mediaTypeForPath(path, fallback string) string {
-	if mt := mime.TypeByExtension(filepath.Ext(path)); mt != "" {
-		return mt
+// inlineEvidenceTypes are the only evidence types a browser may display in
+// place. Everything else, including whatever MIME type the uploader claimed,
+// downloads as an opaque attachment (review P0-2).
+var inlineEvidenceTypes = map[string]string{
+	".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+}
+
+// writeEvidenceFile serves uploaded evidence so it can never run as a page on
+// the API origin: an agent's file must not act with a reviewer's session.
+// Images are sandboxed; PDF is left to the browser's viewer, which does not
+// run document script on the page's origin and refuses a sandboxed response.
+func writeEvidenceFile(w http.ResponseWriter, path, displayName string, content []byte) {
+	ext := strings.ToLower(filepath.Ext(path))
+	contentType, inline := inlineEvidenceTypes[ext]
+	disposition := "attachment"
+	if inline {
+		disposition = "inline"
+	} else {
+		contentType = "application/octet-stream"
 	}
-	if fallback != "" {
-		return fallback
+	if displayName == "" {
+		displayName = filepath.Base(path)
 	}
-	return "application/octet-stream"
+	h := w.Header()
+	h.Set("Content-Type", contentType)
+	h.Set("X-Content-Type-Options", "nosniff")
+	if cd := mime.FormatMediaType(disposition, map[string]string{"filename": displayName}); cd != "" {
+		h.Set("Content-Disposition", cd)
+	} else {
+		h.Set("Content-Disposition", disposition)
+	}
+	if ext == ".pdf" {
+		h.Set("Content-Security-Policy", "default-src 'none'")
+	} else {
+		h.Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
+	}
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	markSkipNoStore(w)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(content)
 }
 
 // ---------------------------------------------------------------------------
