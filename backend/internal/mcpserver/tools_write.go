@@ -418,6 +418,14 @@ func attach_evidence(ctx context.Context, d *Dependencies, args map[string]json.
 			"這張憑證涉及 %s，不在 %s 的範圍，不可附加單據。",
 			strings.Join(outside, ", "), sess.Position.TitleZh)
 	}
+	// BL-08: only the preparer attaches evidence to a draft (REQ-0035
+	// review P1-9): a reviewer supplying the maker's evidence, or a second
+	// agent of the same position, breaks the separation the submit and
+	// void tools already enforce.
+	if snapString(snap, "created_by_principal_id") != sess.PrincipalID {
+		return nil, toolerrf(CodeNotYourVoucher, "只能為自己編制的憑證附加單據。這張由 %s 編制。",
+			snapString(snap, "created_by_principal_key"))
+	}
 	content, err := base64.StdEncoding.DecodeString(contentB64)
 	if err != nil {
 		return nil, toolerrf(CodeBadAttachment, "content_base64 不是有效的 base64。")

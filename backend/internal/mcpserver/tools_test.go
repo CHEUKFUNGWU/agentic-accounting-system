@@ -756,3 +756,25 @@ func TestProposeRefusesEmptyExtraction(t *testing.T) {
 		t.Fatalf("empty extraction = %v, want %s", err, CodeExtractionRequired)
 	}
 }
+
+// TestReviewP19AttachEvidenceNeedsThePreparer: REQ-0035 review P1-9. A
+// principal whose scope covers the draft but who did not prepare it (the
+// finance manager, scope "*", who may later review it) cannot add evidence.
+func TestReviewP19AttachEvidenceNeedsThePreparer(t *testing.T) {
+	d, _ := newToolDeps(t)
+	seedDraft(t, d, "jv-ap", "DRAFT", "ap-clerk-01", [][2]string{{"2110", ""}, {"6100", ""}}, "")
+	content := base64.StdEncoding.EncodeToString([]byte("evidence bytes"))
+	_, err := call(t, d, "FINANCE_MANAGER", "attach_evidence", map[string]any{
+		"journal_id": "jv-ap", "filename": "receipt.pdf", "content_base64": content,
+	})
+	if refusalCode(err) != CodeNotYourVoucher {
+		t.Fatalf("another principal's attach = %v, want %s", err, CodeNotYourVoucher)
+	}
+	snap, err := d.Store.Journal(context.Background(), "jv-ap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev, _ := snapRaw(snap, "evidence_uris").([]any); len(ev) != 0 {
+		t.Fatalf("evidence after a refused attach = %v, want none", ev)
+	}
+}
