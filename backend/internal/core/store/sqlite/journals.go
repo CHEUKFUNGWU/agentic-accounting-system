@@ -959,7 +959,8 @@ func (s *Store) VerifyChain(ctx context.Context, entityCode string) (positions.C
 		var status, createdAt, approvedBy sql.NullString
 		var linesJSON string
 		var blockIndex sql.NullInt64
-		if err := rows.Scan(&status, &r.EntryHash, &r.PrevEntryHash, &createdAt,
+		var entryHash, prevHash sql.NullString
+		if err := rows.Scan(&status, &entryHash, &prevHash, &createdAt,
 			&r.JournalID, &r.EntityCode, &r.AccountingDate, &r.TotalDebit,
 			&r.TotalCredit, &r.CreatedByPrincipalID, &approvedBy, &linesJSON, &blockIndex); err != nil {
 			return positions.ChainReport{}, fmt.Errorf("sqlite: chain scan: %w", err)
@@ -967,6 +968,8 @@ func (s *Store) VerifyChain(ctx context.Context, entityCode string) (positions.C
 		r.Status = status.String
 		r.CreatedAt = createdAt.String
 		r.BlockIndex = blockIndex.Int64
+		// Drafts carry no hash; the verifier skips hashless entries.
+		r.EntryHash, r.PrevEntryHash = entryHash.String, prevHash.String
 		if approvedBy.Valid {
 			r.ApprovedByPrincipalID = approvedBy.String
 		}
