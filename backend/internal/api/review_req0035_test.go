@@ -1133,3 +1133,38 @@ func TestReviewP213IdempotencyKeyDecidesReplays(t *testing.T) {
 		t.Fatalf("same key, other payload = %d %v, want 409 IDEMPOTENCY_KEY_REUSED", resp.StatusCode, out)
 	}
 }
+
+// REQ-0035 review P2-17: unreadable workspace receipts refuse the command
+// instead of running it as if no receipt existed.
+func TestReviewP217CorruptReceiptsFailClosed(t *testing.T) {
+	hooks := &apitest.Hooks{}
+	base, provision := newTestServer(t, apitest.Options{
+		FixedNow: time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC), DataDir: t.TempDir(), Case: "review-p217",
+		Principals: reviewPrincipals, Hooks: hooks,
+	})
+	for _, p := range reviewPrincipals {
+		pw := ""
+		if p.IsHuman {
+			pw = "pw"
+		}
+		if err := provision(context.Background(), p.PrincipalKey, pw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cpa := humanCaller(t, base, "cpa-griffin")
+	cpa.workspace()
+	st := hooks.Store.(store.Store)
+	ctx := context.Background()
+	payload, _, rev, err := st.LoadWorkspace(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.SaveWorkspace(ctx, store.SaveWorkspaceCommand{ExpectedRevision: rev, Payload: payload,
+		Receipts: []byte(`{"broken":`)}); err != nil || !ok {
+		t.Fatalf("save: %v %v", ok, err)
+	}
+	code, body := cpa.do("preferences.update", map[string]any{"theme": "dark"})
+	if code != 500 || !strings.Contains(fmt.Sprint(body["detail"]), "WORKSPACE_RECEIPTS_CORRUPT") {
+		t.Fatalf("command with corrupt receipts = %d %v, want 500 WORKSPACE_RECEIPTS_CORRUPT", code, body["detail"])
+	}
+}

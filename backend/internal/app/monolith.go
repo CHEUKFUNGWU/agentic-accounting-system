@@ -173,7 +173,12 @@ func (s *MonolithService) Execute(ctx context.Context, actor WorkspaceActor, act
 	if len(bytes.TrimSpace(receiptsRaw)) > 0 {
 		dec := json.NewDecoder(bytes.NewReader(receiptsRaw))
 		dec.UseNumber()
-		_ = dec.Decode(&receipts)
+		// Unreadable receipts fail closed (REQ-0035 review P2-17): ignoring
+		// them would run a retried command a second time and the next save
+		// would overwrite the receipts with what survived.
+		if err := dec.Decode(&receipts); err != nil {
+			return nil, wsErr("WORKSPACE_RECEIPTS_CORRUPT: The workspace's command receipts cannot be read; commands are refused until they are repaired.", 500)
+		}
 	}
 	digest := workspaceDigest(actor.PrincipalKey, action, payload)
 	if prev, ok := receipts[commandID]; ok {
