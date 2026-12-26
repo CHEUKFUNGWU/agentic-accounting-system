@@ -4471,7 +4471,7 @@
     "content-type": "application/json"
    },
    "body": {
-    "detail": "WORKSPACE_SCOPE_REQUIRED: Use your position-scoped MCP surface."
+    "detail": "COMMAND_NOT_AUTHORIZED"
    }
   }
  ]

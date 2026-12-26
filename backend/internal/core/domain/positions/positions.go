@@ -336,9 +336,11 @@ func PositionForPrincipal(principalKey string, dynamic map[string]Position) (Pos
 }
 
 // monolithManagerCommands is the FINANCE_MANAGER action set from
-// positions.monolith_commands.
+// positions.monolith_commands, without bill.create: recording payables sits
+// with the payables accountant, apart from payment and bank reconciliation
+// (BL-31, REQ-0035 review P1-2, SRC-0033).
 var monolithManagerCommands = []string{
-	"journal.create", "journal.review", "invoice.create", "invoice.collect", "bill.create",
+	"journal.create", "journal.review", "invoice.create", "invoice.collect",
 	"bill.approve", "bill.pay", "bank.reconcile", "bank.batch", "bank.exception", "tax.update",
 	"tax.provision", "asset.register", "asset.depreciate", "close.checklist", "close.amortize",
 	"agent.resolve", "budget.save", "forecast.save",
@@ -364,6 +366,9 @@ func MonolithCommands(position Position) []string {
 	}
 	if position.PositionID == "FOUNDER_DIRECTOR" {
 		actions["bill.approve"] = true
+	}
+	if position.PositionID == "AP_CLERK" {
+		actions["bill.create"] = true
 	}
 	if !position.IsHuman {
 		delete(actions, "journal.review")

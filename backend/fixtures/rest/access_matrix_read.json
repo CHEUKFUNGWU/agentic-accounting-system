@@ -270,12 +270,72 @@
   },
   {
    "name": "ap workspace",
-   "status": 403,
+   "status": 200,
    "headers": {
+    "cache-control": "no-store",
     "content-type": "application/json"
    },
    "body": {
-    "detail": "WORKSPACE_SCOPE_REQUIRED: Use your position-scoped MCP surface."
+    "isPeriodLocked": false,
+    "payables": [
+     {
+      "amount": 48500,
+      "billDate": "2026-10-03",
+      "dueDate": "2026-10-28",
+      "expenseAccountCode": "5010",
+      "expenseAccountName": "Cloud & GPU Inference Hosting",
+      "id": "BILL-401",
+      "reference": "AWS-INV-10992",
+      "status": "Approved",
+      "vendor": "Amazon Web Services"
+     },
+     {
+      "amount": 36000,
+      "billDate": "2026-10-06",
+      "dueDate": "2026-10-30",
+      "expenseAccountCode": "5010",
+      "expenseAccountName": "Cloud & GPU Inference Hosting",
+      "id": "BILL-402",
+      "reference": "CW-H100-882",
+      "status": "Approved",
+      "vendor": "CoreWeave GPU Cloud"
+     },
+     {
+      "amount": 18500,
+      "billDate": "2026-10-09",
+      "dueDate": "2026-11-08",
+      "expenseAccountCode": "6250",
+      "expenseAccountName": "General, Legal & Audit Advisory",
+      "id": "BILL-403",
+      "reference": "CLY-88410",
+      "status": "Pending",
+      "vendor": "Cooley LLP"
+     },
+     {
+      "amount": 9000,
+      "billDate": "2026-10-11",
+      "dueDate": "2026-11-10",
+      "expenseAccountCode": "6120",
+      "expenseAccountName": "Enterprise GTM & Growth Operations",
+      "id": "BILL-404",
+      "reference": "SNW-44109",
+      "status": "Pending",
+      "vendor": "Snowflake Inc."
+     },
+     {
+      "amount": 24000,
+      "billDate": "2026-09-28",
+      "dueDate": "2026-10-12",
+      "expenseAccountCode": "5010",
+      "expenseAccountName": "Cloud & GPU Inference Hosting",
+      "id": "BILL-400",
+      "reference": "DD-90214",
+      "status": "Paid",
+      "vendor": "Datadog Monitoring Corp"
+     }
+    ],
+    "period": "2026-10",
+    "revision": 0
    }
   },
   {
@@ -295,7 +355,7 @@
     "content-type": "application/json"
    },
    "body": {
-    "detail": "WORKSPACE_SCOPE_REQUIRED: Use your position-scoped MCP surface."
+    "detail": "COMMAND_NOT_AUTHORIZED"
    }
   },
   {

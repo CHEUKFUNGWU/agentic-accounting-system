@@ -278,42 +278,23 @@ func TestBL08RESTActiveEvidenceAtSubmit(t *testing.T) {
 // record and prepare, but bill.approve is refused with HUMAN_REVIEW_REQUIRED
 // and the bill remains Pending.
 func TestAgentsCannotApproveBillsREST(t *testing.T) {
-	base, provision := findingServer(t, []testPrincipal{
-		{PrincipalKey: "finance-manager-01", PositionID: "FINANCE_MANAGER", DisplayName: "Finance Manager Bot (財務經理)", IsHuman: false},
-	})
-	ctx := context.Background()
-	if err := provision(ctx, "finance-manager-01", ""); err != nil {
-		t.Fatalf("provision agent: %v", err)
+	base := reviewServer(t)
+	billRef := "AAS-1"
+	agent := agentCaller(t, base, "ap-clerk-01")
+	out := agent.must("bill.create", map[string]any{"vendor": "Acme Agent Services", "reference": billRef,
+		"dueDate": "2026-11-15", "expenseAccountCode": "6250", "amount": 100})
+	ws := cpaPosts(t, base, out, "bill.create")
+	billID := lastID(t, ws, "payables")
+	manager := agentCaller(t, base, "finance-manager-01")
+	code, body := manager.do("bill.approve", map[string]any{"id": billID})
+	if code != 403 {
+		t.Fatalf("agent bill.approve status = %d, want 403: %v", code, body)
 	}
-	token := apitest.Token("finance-manager-01")
-	body := map[string]any{
-		"action": "bill.create", "revision": 0, "commandId": "10000000-0000-4000-8000-000000000501",
-		"payload": map[string]any{"vendor": "Acme Agent Services", "reference": "AAS-1", "dueDate": "2026-11-15",
-			"expenseAccountCode": "6250", "amount": 100},
-	}
-	resp, out := doJSON(t, http.MethodPost, base+"/api/v1/monolith/commands", token, "", body)
-	if resp.StatusCode != 200 {
-		t.Fatalf("agent bill.create status = %d: %v", resp.StatusCode, out)
-	}
-	billID := out["payables"].([]any)[0].(map[string]any)["id"].(string)
-	approve := map[string]any{
-		"action": "bill.approve", "revision": 1, "commandId": "10000000-0000-4000-8000-000000000502",
-		"payload": map[string]any{"id": billID},
-	}
-	resp, out = doJSON(t, http.MethodPost, base+"/api/v1/monolith/commands", token, "", approve)
-	if resp.StatusCode != 403 {
-		t.Fatalf("agent bill.approve status = %d, want 403: %v", resp.StatusCode, out)
-	}
-	if detail, _ := out["detail"].(string); !strings.Contains(detail, "HUMAN_REVIEW_REQUIRED") {
+	if detail, _ := body["detail"].(string); !strings.Contains(detail, "HUMAN_REVIEW_REQUIRED") {
 		t.Fatalf("agent bill.approve detail = %q, want HUMAN_REVIEW_REQUIRED", detail)
 	}
 	// The refusal rolled nothing back into an approval: the bill is still Pending.
-	resp, ws := doJSON(t, http.MethodGet, base+"/api/v1/monolith/workspace", token, "", nil)
-	if resp.StatusCode != 200 {
-		t.Fatalf("workspace status = %d", resp.StatusCode)
-	}
-	status := ws["payables"].([]any)[0].(map[string]any)["status"]
-	if status != "Pending" {
+	if status := wsFind(t, manager.workspace(), "payables", billID)["status"]; status != "Pending" {
 		t.Fatalf("bill status after agent approval refusal = %v, want Pending", status)
 	}
 }

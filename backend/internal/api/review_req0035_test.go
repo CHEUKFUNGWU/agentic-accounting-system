@@ -8,10 +8,13 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
+	"sort"
 	"strings"
 	"testing"
 
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/api/apitest"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/domain/positions"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/domain/workflow"
 )
 
 // Regression tests for the REQ-0035 code review (07-reviews, P0 and P1
@@ -19,6 +22,7 @@ import (
 
 var reviewPrincipals = []testPrincipal{
 	{PrincipalKey: "finance-manager-01", PositionID: "FINANCE_MANAGER", DisplayName: "Finance Manager Bot (財務經理)", IsHuman: false},
+	{PrincipalKey: "fm-human", PositionID: "FINANCE_MANAGER", DisplayName: "Finance manager operator", IsHuman: true},
 	{PrincipalKey: "ap-clerk-01", PositionID: "AP_CLERK", DisplayName: "AP Clerk Bot (應付會計)", IsHuman: false},
 	{PrincipalKey: "founder-director-01", PositionID: "FOUNDER_DIRECTOR", DisplayName: "Founder", IsHuman: true},
 	{PrincipalKey: "cpa-griffin", PositionID: "CPA_ADVISOR", DisplayName: "Griffin (CPA / External Reviewer)", IsHuman: true},
@@ -171,15 +175,45 @@ func num(v any) float64 {
 	return 0
 }
 
-// approvedBill has the agent record a bill and the founder approve it.
+// billRecorder is the agent that records bills in the Monolith.
+const billRecorder = "ap-clerk-01"
+
+// proposalOf returns the agent proposal a command just recorded.
+func proposalOf(t *testing.T, ws map[string]any, action string) map[string]any {
+	t.Helper()
+	entries, _ := ws["journalEntries"].([]any)
+	for _, raw := range entries {
+		e := raw.(map[string]any)
+		if p, ok := e["proposal"].(map[string]any); ok && p["action"] == action && e["status"] == "Draft" {
+			return e
+		}
+	}
+	t.Fatalf("no draft proposal for %s", action)
+	return nil
+}
+
+// cpaPosts has the CPA review and post the agent's latest proposal for action.
+func cpaPosts(t *testing.T, base string, ws map[string]any, action string) map[string]any {
+	t.Helper()
+	cpa := humanCaller(t, base, "cpa-griffin")
+	if _, full := ws["journalEntries"]; !full {
+		ws = cpa.workspace()
+	}
+	draft := proposalOf(t, ws, action)
+	return cpa.must("journal.review", map[string]any{"id": draft["id"]})
+}
+
+// approvedBill has the agent record a bill, the CPA post the recording and
+// the founder approve the bill.
 func approvedBill(t *testing.T, base string, ref string, amount int) string {
 	t.Helper()
-	agent := agentCaller(t, base, "finance-manager-01")
+	agent := agentCaller(t, base, billRecorder)
 	out := agent.must("bill.create", map[string]any{
 		"vendor": "Acme Supplies", "reference": ref, "dueDate": "2026-11-15",
 		"expenseAccountCode": "6250", "amount": amount,
 	})
-	billID := lastID(t, out, "payables")
+	ws := cpaPosts(t, base, out, "bill.create")
+	billID := lastID(t, ws, "payables")
 	founder := humanCaller(t, base, "founder-director-01")
 	founder.must("bill.approve", map[string]any{"id": billID})
 	return billID
@@ -236,7 +270,7 @@ func TestReviewP01ReviewRevalidatesAllocation(t *testing.T) {
 		},
 	})
 	draftID := lastID(t, out, "journalEntries")
-	agent.must("bill.pay", map[string]any{"id": billID})
+	cpaPosts(t, base, agent.must("bill.pay", map[string]any{"id": billID}), "bill.pay")
 
 	cpa := humanCaller(t, base, "cpa-griffin")
 	code, body := cpa.do("journal.review", map[string]any{"id": draftID})
@@ -351,5 +385,219 @@ func TestReviewP02AgentEvidenceIsNotServedAsPage(t *testing.T) {
 	}
 	if csp := got.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "sandbox") {
 		t.Fatalf("png CSP = %q, want sandbox", csp)
+	}
+}
+
+// TestReviewP11AgentPostingBecomesProposal: an agent's posting command posts
+// nothing. It records a Draft proposal; the subledger and ledger move only
+// when a human posts it, and the posted entry names both.
+func TestReviewP11AgentPostingBecomesProposal(t *testing.T) {
+	base := reviewServer(t)
+	billID := approvedBill(t, base, "INV-P11", 250)
+	agent := agentCaller(t, base, "finance-manager-01")
+	before := agent.workspace()
+	cash := postedNet(t, before, "1010")
+
+	out := agent.must("bill.pay", map[string]any{"id": billID})
+	if s := wsFind(t, out, "payables", billID)["status"]; s != "Approved" {
+		t.Fatalf("bill status after agent bill.pay = %v, want Approved until a human posts", s)
+	}
+	if got := postedNet(t, out, "1010"); got != cash {
+		t.Fatalf("1010 moved by %v on an agent command, want 0", got-cash)
+	}
+	draft := proposalOf(t, out, "bill.pay")
+	if draft["createdByPrincipalKey"] != "finance-manager-01" {
+		t.Fatalf("proposal maker = %v", draft["createdByPrincipalKey"])
+	}
+
+	ws := cpaPosts(t, base, out, "bill.pay")
+	if s := wsFind(t, ws, "payables", billID)["status"]; s != "Paid" {
+		t.Fatalf("bill status after review = %v, want Paid", s)
+	}
+	if got := postedNet(t, ws, "1010") - cash; got != -250 {
+		t.Fatalf("1010 moved by %v, want -250", got)
+	}
+	var posted map[string]any
+	for _, raw := range ws["journalEntries"].([]any) {
+		e := raw.(map[string]any)
+		if e["proposalId"] == draft["id"] {
+			posted = e
+		}
+	}
+	if posted == nil || posted["status"] != "Posted" || posted["createdByPrincipalKey"] != "finance-manager-01" || posted["reviewedByPrincipalKey"] != "cpa-griffin" {
+		t.Fatalf("posted entry = %v, want Posted, made by the agent, reviewed by the CPA", posted)
+	}
+	for _, raw := range ws["journalEntries"].([]any) {
+		if raw.(map[string]any)["id"] == draft["id"] {
+			t.Fatalf("the proposal draft is still listed after posting")
+		}
+	}
+}
+
+// TestReviewP11InvoiceProposal: an agent's invoice exists only once a human
+// posts it, and every other posting command follows the same rule.
+func TestReviewP11InvoiceProposal(t *testing.T) {
+	base := reviewServer(t)
+	agent := agentCaller(t, base, "finance-manager-01")
+	before := len(agent.workspace()["receivables"].([]any))
+	out := agent.must("invoice.create", map[string]any{
+		"customer": "Northwind", "amount": 900, "dueDate": "2026-11-30", "revenueAccountCode": "4010",
+	})
+	if n := len(out["receivables"].([]any)); n != before {
+		t.Fatalf("receivables = %d after an agent invoice.create, want %d until a human posts", n, before)
+	}
+	ws := cpaPosts(t, base, out, "invoice.create")
+	if n := len(ws["receivables"].([]any)); n != before+1 {
+		t.Fatalf("receivables = %d after review, want %d", n, before+1)
+	}
+	if got := postedNet(t, ws, "1100") - postedNet(t, out, "1100"); got != 900 {
+		t.Fatalf("1100 moved by %v, want 900", got)
+	}
+}
+
+// TestReviewP11StaleProposalIsRefused: two proposals to pay one bill; the
+// second is refused at review because the bill is already paid.
+func TestReviewP11StaleProposalIsRefused(t *testing.T) {
+	base := reviewServer(t)
+	billID := approvedBill(t, base, "INV-P11B", 120)
+	agent := agentCaller(t, base, "finance-manager-01")
+	agent.must("bill.pay", map[string]any{"id": billID})
+	out := agent.must("bill.pay", map[string]any{"id": billID})
+	var drafts []string
+	for _, raw := range out["journalEntries"].([]any) {
+		e := raw.(map[string]any)
+		if p, ok := e["proposal"].(map[string]any); ok && p["action"] == "bill.pay" {
+			drafts = append(drafts, e["id"].(string))
+		}
+	}
+	if len(drafts) != 2 {
+		t.Fatalf("pay proposals = %d, want 2", len(drafts))
+	}
+	cpa := humanCaller(t, base, "cpa-griffin")
+	cpa.must("journal.review", map[string]any{"id": drafts[0]})
+	code, body := cpa.do("journal.review", map[string]any{"id": drafts[1]})
+	if code != 409 {
+		t.Fatalf("second pay review = %d, want 409: %v", code, body["detail"])
+	}
+}
+
+// TestReviewP12MonolithCommandSetsSeparateDuties: no position's Monolith
+// command set holds payables recording together with payment or bank
+// reconciliation (BL-31).
+func TestReviewP12MonolithCommandSetsSeparateDuties(t *testing.T) {
+	ids := make([]string, 0, len(positions.POSITIONS))
+	for id := range positions.POSITIONS {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		for _, human := range []bool{false, true} {
+			pos := positions.POSITIONS[id]
+			pos.IsHuman = human
+			granted := map[string]bool{}
+			for _, c := range positions.MonolithCommands(pos) {
+				granted[c] = true
+			}
+			if id == "FINANCE_MANAGER" {
+				granted["bill.void"], granted["bill.reject"] = true, true
+			}
+			if err := workflow.ValidateDutySeparation(granted); err != nil {
+				t.Errorf("%s (human=%v): %v", id, human, err)
+			}
+		}
+	}
+}
+
+// TestReviewP12PayablesAccountantRecordsBills: the finance manager can no
+// longer record a bill; the payables accountant records it through a
+// payables-only view of the Monolith.
+func TestReviewP12PayablesAccountantRecordsBills(t *testing.T) {
+	base := reviewServer(t)
+	bill := map[string]any{"vendor": "Acme Supplies", "reference": "INV-P12", "dueDate": "2026-11-15",
+		"expenseAccountCode": "6250", "amount": 75}
+	code, body := agentCaller(t, base, "finance-manager-01").do("bill.create", bill)
+	if code != 403 {
+		t.Fatalf("finance manager bill.create = %d, want 403: %v", code, body["detail"])
+	}
+	clerk := agentCaller(t, base, "ap-clerk-01")
+	view := clerk.workspace()
+	for key := range view {
+		switch key {
+		case "revision", "period", "isPeriodLocked", "payables":
+		default:
+			t.Fatalf("payables accountant sees workspace key %q", key)
+		}
+	}
+	out := clerk.must("bill.create", bill)
+	if _, ok := out["journalEntries"]; ok {
+		t.Fatalf("command response shows the ledger to the payables accountant")
+	}
+	if code, _ := clerk.do("bill.pay", map[string]any{"id": "BILL-X"}); code != 403 {
+		t.Fatalf("payables accountant bill.pay = %d, want 403", code)
+	}
+	resp, _ := doJSON(t, http.MethodGet, base+"/api/v1/monolith/trial-balance", apitest.Token("ap-clerk-01"), "", nil)
+	if resp.StatusCode != 403 {
+		t.Fatalf("payables accountant trial balance = %d, want 403", resp.StatusCode)
+	}
+	full := agentCaller(t, base, "finance-manager-01").workspace()
+	ws := cpaPosts(t, base, full, "bill.create")
+	found := false
+	for _, raw := range ws["payables"].([]any) {
+		if raw.(map[string]any)["reference"] == "INV-P12" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the recorded bill is missing after the CPA posted it")
+	}
+}
+
+// TestReviewP12ReceivablesAndPayablesFlow replays the monolith_flow_ar_ap
+// recording under the separated duties: the payables accountant records the
+// bill, a human posts it, the founder approves it and the finance manager
+// pays it, with the recording's refusals.
+func TestReviewP12ReceivablesAndPayablesFlow(t *testing.T) {
+	base := reviewServer(t)
+	fm := humanCaller(t, base, "fm-human")
+	founder := humanCaller(t, base, "founder-director-01")
+	cpa := humanCaller(t, base, "cpa-griffin")
+	expect := func(c *wsCaller, action string, payload map[string]any, want int, detail string) {
+		t.Helper()
+		code, body := c.do(action, payload)
+		if code != want {
+			t.Fatalf("%s = %d, want %d: %v", action, code, want, body["detail"])
+		}
+		if d, _ := body["detail"].(string); detail != "" && !strings.Contains(d, detail) {
+			t.Fatalf("%s detail = %q, want %s", action, d, detail)
+		}
+	}
+
+	ws := fm.must("invoice.create", map[string]any{"customer": "Halcyon Data Ltd", "amount": "123.45",
+		"dueDate": "2026-11-15", "revenueAccountCode": "4010"})
+	invoiceID := lastID(t, ws, "receivables")
+	fm.must("invoice.collect", map[string]any{"id": invoiceID})
+	expect(fm, "invoice.collect", map[string]any{"id": invoiceID}, 409, "ALREADY_PAID")
+
+	clerk := agentCaller(t, base, "ap-clerk-01")
+	clerk.must("bill.create", map[string]any{"vendor": "Cooley LLP", "reference": "CLY-90001",
+		"dueDate": "2026-11-20", "expenseAccountCode": "6250", "amount": 800})
+	ws = cpaPosts(t, base, cpa.workspace(), "bill.create")
+	billID := lastID(t, ws, "payables")
+	expect(fm, "bill.pay", map[string]any{"id": billID}, 409, "INVALID_BILL_STATE")
+	founder.must("bill.approve", map[string]any{"id": billID})
+	expect(founder, "bill.approve", map[string]any{"id": billID}, 409, "INVALID_BILL_STATE")
+	ws = fm.must("bill.pay", map[string]any{"id": billID})
+	if s := wsFind(t, ws, "payables", billID)["status"]; s != "Paid" {
+		t.Fatalf("bill status = %v, want Paid", s)
+	}
+	expect(fm, "bill.pay", map[string]any{"id": billID}, 409, "INVALID_BILL_STATE")
+	expect(founder, "journal.create", map[string]any{"memo": "x", "lines": []any{}}, 403, "COMMAND_NOT_AUTHORIZED")
+	expect(founder, "bill.pay", map[string]any{"id": billID}, 403, "COMMAND_NOT_AUTHORIZED")
+	expect(cpa, "invoice.create", map[string]any{"customer": "x", "amount": 1, "dueDate": "2026-11-15", "revenueAccountCode": "4010"}, 403, "COMMAND_NOT_AUTHORIZED")
+	expect(fm, "bill.create", map[string]any{"vendor": "x", "reference": "y", "dueDate": "2026-11-20", "expenseAccountCode": "6250", "amount": 1}, 403, "COMMAND_NOT_AUTHORIZED")
+
+	resp, tb := doJSON(t, http.MethodGet, base+"/api/v1/monolith/trial-balance", "", cpa.cookie, nil)
+	if resp.StatusCode != 200 || tb["balanced"] != true {
+		t.Fatalf("trial balance = %d %v, want balanced", resp.StatusCode, tb["balanced"])
 	}
 }

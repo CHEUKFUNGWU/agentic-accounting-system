@@ -19,7 +19,23 @@ func (s *Server) handleMonolithWorkspace(w http.ResponseWriter, r *http.Request)
 		internalServerError(w)
 		return
 	}
-	writeJSON(w, http.StatusOK, state)
+	writeJSON(w, http.StatusOK, workspaceFor(principalFromContext(r.Context()), state))
+}
+
+// workspaceFor is the workspace a principal may see. A position without
+// read_all_accounts (the payables accountant) sees the payables subledger and
+// the revision it needs to send a command, never the ledger.
+func workspaceFor(p *Principal, state map[string]any) map[string]any {
+	if p == nil || p.Position.ReadAllAccounts {
+		return state
+	}
+	out := map[string]any{}
+	for _, key := range []string{"revision", "period", "isPeriodLocked", "payables"} {
+		if v, ok := state[key]; ok {
+			out[key] = v
+		}
+	}
+	return out
 }
 
 func (s *Server) handleMonolithTrialBalance(w http.ResponseWriter, r *http.Request) {
@@ -141,5 +157,5 @@ func (s *Server) handleMonolithCommand(w http.ResponseWriter, r *http.Request) {
 		internalServerError(w)
 		return
 	}
-	writeJSON(w, http.StatusOK, state)
+	writeJSON(w, http.StatusOK, workspaceFor(p, state))
 }

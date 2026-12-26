@@ -194,14 +194,23 @@ func (s *MonolithService) Execute(ctx context.Context, actor WorkspaceActor, act
 		return nil, wsErr("STALE_REVISION: Another session changed this workspace. Refresh before retrying.", 409)
 	}
 	allowed := false
+	granted := map[string]bool{}
 	for _, a := range positions.MonolithCommands(actor.Position) {
+		granted[a] = true
 		if a == action {
 			allowed = true
-			break
 		}
 	}
-	if !allowed && (action == "bill.void" || action == "bill.reject") && actor.Position.PositionID == "FINANCE_MANAGER" {
-		allowed = true
+	if actor.Position.PositionID == "FINANCE_MANAGER" {
+		granted["bill.void"], granted["bill.reject"] = true, true
+		if action == "bill.void" || action == "bill.reject" {
+			allowed = true
+		}
+	}
+	// BL-31: a principal whose command set mixes payables recording with
+	// payment or bank reconciliation runs nothing (review P1-2).
+	if err := workflow.ValidateDutySeparation(granted); err != nil {
+		return nil, wsErr(err.Error(), 403)
 	}
 	if !allowed {
 		if action == "period.lock" || action == "period.unlock" {
@@ -250,8 +259,16 @@ func (s *MonolithService) Execute(ctx context.Context, actor WorkspaceActor, act
 			}
 		}
 	}
-	if err := s.applyCommand(state, action, payload, &actor); err != nil {
-		return nil, err
+	if actor.IsHuman {
+		if err := s.applyCommand(state, action, payload, &actor); err != nil {
+			return nil, err
+		}
+	} else {
+		next, err := s.applyAgentCommand(state, action, payload, &actor)
+		if err != nil {
+			return nil, err
+		}
+		state = next
 	}
 	if selfApproved {
 		if list, ok := state["payables"].([]any); ok {
@@ -284,6 +301,163 @@ func (s *MonolithService) Execute(ctx context.Context, actor WorkspaceActor, act
 	state["revision"] = json.Number(strconv.FormatInt(revision+1, 10))
 	s.deriveWorkspaceView(state)
 	return state, nil
+}
+
+// applyAgentCommand runs a command for a principal that is not a person
+// (review P1-1). Posting is approval, so an agent never posts: a command that
+// would post to the ledger is recorded instead as a Draft proposal carrying
+// the command, which a human posts through journal.review. A command that
+// posts nothing (a reconciliation, a budget) applies as before. The command
+// is first run on a copy, so an invalid command fails exactly as it would
+// have, and the copy's side effects are discarded when it becomes a proposal.
+func (s *MonolithService) applyAgentCommand(state map[string]any, action string, p map[string]any, actor *WorkspaceActor) (map[string]any, error) {
+	probe, err := cloneWorkspace(state)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.applyCommand(probe, action, p, actor); err != nil {
+		return nil, err
+	}
+	posted := newPostedEntries(state, probe)
+	if len(posted) == 0 {
+		return probe, nil
+	}
+	var lines []any
+	for _, e := range posted {
+		entryLines, _ := e["lines"].([]any)
+		for _, raw := range entryLines {
+			l, _ := raw.(map[string]any)
+			lines = append(lines, map[string]any{
+				"accountCode": l["accountCode"], "debit": l["debit"], "credit": l["credit"], "description": l["description"],
+			})
+		}
+	}
+	first := posted[0]
+	entry, err := s.appendEntry(state, actor, first["memo"], first["reference"], lines, first["date"], "Agent Proposal", "Draft", nil)
+	if err != nil {
+		return nil, err
+	}
+	entry["proposal"] = map[string]any{"action": action, "payload": p}
+	s.audit(state, actor, "Journal Entry", "Propose Posting", entry["id"].(string),
+		"Proposed "+action+" for human review; nothing posted", wsZero)
+	return state, nil
+}
+
+// postProposal is journal.review for an agent's proposal: the reviewer posts
+// the proposed command as its maker would have run it, against the current
+// workspace, so every check runs again. The reviewer approves the lines they
+// saw: if the command would now post anything else, nothing is posted.
+func (s *MonolithService) postProposal(state, record, proposal map[string]any, reviewer *WorkspaceActor) error {
+	action, _ := proposal["action"].(string)
+	payload, _ := proposal["payload"].(map[string]any)
+	if reviewer == nil {
+		return wsErr("HUMAN_REVIEW_REQUIRED", 403)
+	}
+	if action == "" || payload == nil {
+		return wsInvalidPayload()
+	}
+	makerKey, _ := record["createdByPrincipalKey"].(string)
+	makerPos, _ := record["createdByPosition"].(string)
+	position, ok := positions.POSITIONS[makerPos]
+	if !ok || makerKey == "" {
+		return wsErr("INVALID_PROPOSAL: The proposal does not name its maker.", 409)
+	}
+	maker := WorkspaceActor{PrincipalKey: makerKey, Position: position}
+	list, _ := state["journalEntries"].([]any)
+	filtered := make([]any, 0, len(list))
+	for _, raw := range list {
+		if m, ok := raw.(map[string]any); ok && m["id"] == record["id"] {
+			continue
+		}
+		filtered = append(filtered, raw)
+	}
+	state["journalEntries"] = filtered
+	before, err := cloneWorkspace(state)
+	if err != nil {
+		return err
+	}
+	if err := s.applyCommand(state, action, payload, &maker); err != nil {
+		return err
+	}
+	posted := newPostedEntries(before, state)
+	proposed, _ := record["lines"].([]any)
+	var postedLines []any
+	for _, e := range posted {
+		l, _ := e["lines"].([]any)
+		postedLines = append(postedLines, l...)
+	}
+	if !sameLines(proposed, postedLines) {
+		return wsErr("PROPOSAL_CHANGED: The workspace changed since the agent proposed this posting; ask it to propose again.", 409)
+	}
+	for _, e := range posted {
+		e["reviewedByPrincipalKey"] = reviewer.PrincipalKey
+		e["proposalId"] = record["id"]
+	}
+	s.audit(state, reviewer, "Journal Entry", "Post Proposal", fmt.Sprint(record["id"]),
+		"Human operator reviewed and posted the agent's "+action+" proposal", wsZero)
+	return nil
+}
+
+func cloneWorkspace(state map[string]any) (map[string]any, error) {
+	raw, err := json.Marshal(state)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// newPostedEntries lists the posted journal entries in after that before
+// does not hold.
+func newPostedEntries(before, after map[string]any) []map[string]any {
+	seen := map[any]bool{}
+	if list, ok := before["journalEntries"].([]any); ok {
+		for _, raw := range list {
+			if m, ok := raw.(map[string]any); ok {
+				seen[m["id"]] = true
+			}
+		}
+	}
+	var out []map[string]any
+	if list, ok := after["journalEntries"].([]any); ok {
+		for _, raw := range list {
+			m, ok := raw.(map[string]any)
+			if ok && !seen[m["id"]] && m["status"] == "Posted" {
+				out = append(out, m)
+			}
+		}
+	}
+	return out
+}
+
+// sameLines compares two line lists as multisets of account and amounts.
+func sameLines(a, b []any) bool {
+	key := func(raw any) string {
+		l, _ := raw.(map[string]any)
+		dr, _ := wsMoneyDefault(l, "debit", wsZero)
+		cr, _ := wsMoneyDefault(l, "credit", wsZero)
+		return fmt.Sprint(l["accountCode"]) + "|" + dr.String() + "|" + cr.String()
+	}
+	if len(a) != len(b) {
+		return false
+	}
+	count := map[string]int{}
+	for _, l := range a {
+		count[key(l)]++
+	}
+	for _, l := range b {
+		k := key(l)
+		if count[k] == 0 {
+			return false
+		}
+		count[k]--
+	}
+	return true
 }
 
 func workspaceDigest(key, action string, payload map[string]any) string {
@@ -1793,6 +1967,9 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 					return wsErr("REVIEW_LEVEL_REQUIRED: This preparer's work requires a higher reviewer.", 403)
 				}
 			}
+		}
+		if proposal, ok := record["proposal"].(map[string]any); ok {
+			return s.postProposal(state, record, proposal, actor)
 		}
 		lines, _ := record["lines"].([]any)
 		attachments, _ := record["attachments"].([]any)

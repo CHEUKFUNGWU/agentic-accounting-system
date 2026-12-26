@@ -34,11 +34,12 @@ type Error struct{ Kind string }
 
 func (e *Error) Error() string { return "fixture: " + e.Kind }
 
-// findingRe bounds the registry to business-logic finding IDs. The 30
-// SRC-0026 findings are all BL-XX (business-logic audit BL-01..29 and the
-// AIS review BL-30..36); the AIS GAP-01..07 rows are capability gaps the
-// owner registered as requirement candidates, not migration findings.
-var findingRe = regexp.MustCompile(`^BL-\d+$`)
+// findingRe bounds the registry to finding IDs. The 30 SRC-0026 findings are
+// all BL-XX (business-logic audit BL-01..29 and the AIS review BL-30..36);
+// the AIS GAP-01..07 rows are capability gaps the owner registered as
+// requirement candidates, not migration findings. REV-Pn-n are the REQ-0035
+// code review's findings fixed after the P6 cutover (SRC-0033).
+var findingRe = regexp.MustCompile(`^(BL-\d+|REV-P[0-3]-\d+)$`)
 
 // ErrorKind extracts the classified kind from a replay error.
 func ErrorKind(err error) string {
@@ -259,7 +260,7 @@ func ValidateDivergences(t *testing.T) {
 	seen := map[string]string{}
 	for _, d := range divs {
 		if !findingRe.MatchString(d.Finding) {
-			t.Errorf("divergence finding %q is not a BL-XX finding ID", d.Finding)
+			t.Errorf("divergence finding %q is not a BL-XX or REV-Pn-n finding ID", d.Finding)
 		}
 		if d.Module == "" || d.Scenario == "" || d.Reason == "" || d.Test == "" {
 			t.Errorf("divergence %s needs module, scenario, test and reason", d.Finding)
