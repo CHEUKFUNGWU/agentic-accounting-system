@@ -855,6 +855,9 @@ type controlAllocation struct {
 // validated allocation to an outstanding document for the control-side amount.
 func validateControlAllocations(state map[string]any, lines []any) ([]controlAllocation, error) {
 	var pending []controlAllocation
+	// allocated sums the entry's allocations per document, so two lines
+	// cannot each settle the same open amount (REQ-0035 review P2-2).
+	allocated := map[string]money.Money{}
 	for _, raw := range lines {
 		line, ok := raw.(map[string]any)
 		if !ok {
@@ -908,9 +911,11 @@ func validateControlAllocations(state map[string]any, lines []any) ([]controlAll
 			}
 			amt, _ := wsMoney(r["amount"], false, false)
 			paid, _ := wsMoney(r["paidAmount"], false, false)
-			if amt.Sub(paid).Cmp(amount) < 0 {
+			total := allocated["receivable:"+docID].Add(amount)
+			if amt.Sub(paid).Cmp(total) < 0 {
 				return nil, wsErr("INVALID_ALLOCATION: Receivable " + docID + " has no outstanding balance for this allocation.")
 			}
+			allocated["receivable:"+docID] = total
 			pending = append(pending, controlAllocation{kind: "receivable", id: docID, amount: amount})
 			continue
 		}
@@ -931,6 +936,10 @@ func validateControlAllocations(state map[string]any, lines []any) ([]controlAll
 		if !bAmt.Equal(amount) {
 			return nil, wsErr("INVALID_ALLOCATION: The allocation must equal the bill amount (partial settlements are REQ-0011).")
 		}
+		if _, dup := allocated["payable:"+docID]; dup {
+			return nil, wsErr("INVALID_ALLOCATION: Bill " + docID + " is allocated more than once in this entry.")
+		}
+		allocated["payable:"+docID] = amount
 		pending = append(pending, controlAllocation{kind: "payable", id: docID, amount: amount})
 	}
 	return pending, nil

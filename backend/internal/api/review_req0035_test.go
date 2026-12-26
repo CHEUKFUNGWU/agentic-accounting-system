@@ -956,3 +956,22 @@ func TestReviewP113AgentsStayInTheirEntity(t *testing.T) {
 		t.Errorf("cpa reads %s's voucher = %d %v, want 200", otherEntity, resp.StatusCode, out)
 	}
 }
+
+// REQ-0035 review P2-2: a Monolith journal that allocates the same bill on
+// two lines is refused, so one entry cannot settle a bill twice.
+func TestReviewP22MonolithAllocationsAccumulate(t *testing.T) {
+	base := reviewServer(t)
+	billID := approvedBill(t, base, "INV-P22", 100)
+	agent := agentCaller(t, base, "finance-manager-01")
+	code, body := agent.do("journal.create", map[string]any{
+		"memo": "Settle twice", "reference": "PAY-P22", "date": "2026-10-20",
+		"lines": []any{
+			map[string]any{"accountCode": "2010", "debit": 100, "allocation": map[string]any{"documentId": billID, "amount": 100}},
+			map[string]any{"accountCode": "2010", "debit": 100, "allocation": map[string]any{"documentId": billID, "amount": 100}},
+			map[string]any{"accountCode": "1010", "credit": 200},
+		},
+	})
+	if code == 200 || !strings.Contains(fmt.Sprint(body["detail"]), "INVALID_ALLOCATION") {
+		t.Fatalf("bill allocated twice = %d %v, want INVALID_ALLOCATION", code, body["detail"])
+	}
+}
