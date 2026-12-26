@@ -239,7 +239,16 @@ func (s *MonolithService) Execute(ctx context.Context, actor WorkspaceActor, act
 	if action == "bill.approve" {
 		if payloadID, ok := payload["id"]; ok {
 			if bill, err := findWSValue(state, "payables", payloadID); err == nil {
-				creator := billCreatorFromAudit(state, fmt.Sprint(bill["id"]))
+				creator, _ := bill["createdByPrincipalKey"].(string)
+				if creator == "" {
+					creator = billCreatorFromAudit(state, fmt.Sprint(bill["id"]))
+				}
+				// A bill whose creator is unknown cannot show that its
+				// approver is someone else: refuse rather than skip the
+				// maker-checker check (REQ-0035 review P2-9).
+				if creator == "" {
+					return nil, wsErr("SOD_CREATOR_UNKNOWN: The bill's creator is not recorded, so its approval cannot be separated from it. Void the bill and record it again.", 409)
+				}
 				if creator == actor.PrincipalKey {
 					humans := 0
 					if principals, perr := s.Store.Principals(ctx); perr == nil {
@@ -1401,6 +1410,11 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 			"reference": ref, "billDate": billDate, "dueDate": due,
 			"expenseAccountCode": acct["code"], "expenseAccountName": acct["name"],
 			"amount": wsNum(amount), "status": "Pending",
+		}
+		// The bill carries its creator, so bill.approve's maker-checker
+		// check does not depend on the audit trail (REQ-0035 review P2-9).
+		if actor != nil {
+			record["createdByPrincipalKey"] = actor.PrincipalKey
 		}
 		if duplicateOverride != nil {
 			record["duplicateOverride"] = duplicateOverride

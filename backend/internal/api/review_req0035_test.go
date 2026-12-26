@@ -1018,3 +1018,57 @@ func TestReviewP28DuplicateOverrideRecordsTheActor(t *testing.T) {
 		t.Fatalf("override = %v, want decided by %s, not the payload's founder", ov, billRecorder)
 	}
 }
+
+// REQ-0035 review P2-9: a bill records its creator, and a bill whose creator
+// is unknown cannot be approved, instead of skipping the maker-checker check.
+func TestReviewP29BillApprovalNeedsAKnownCreator(t *testing.T) {
+	hooks := &apitest.Hooks{}
+	base, provision := newTestServer(t, apitest.Options{
+		FixedNow: time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC), DataDir: t.TempDir(), Case: "review-p29",
+		Principals: reviewPrincipals, Hooks: hooks,
+	})
+	for _, p := range reviewPrincipals {
+		pw := ""
+		if p.IsHuman {
+			pw = "pw"
+		}
+		if err := provision(context.Background(), p.PrincipalKey, pw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	billID := recordedBill(t, base, map[string]any{"vendor": "Acme Supplies", "reference": "P29", "dueDate": "2026-11-15",
+		"expenseAccountCode": "6250", "amount": 70})
+	st := hooks.Store.(store.Store)
+	ctx := context.Background()
+	payload, receipts, rev, err := st.LoadWorkspace(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ws map[string]any
+	if err := json.Unmarshal(payload, &ws); err != nil {
+		t.Fatal(err)
+	}
+	if b := wsFind(t, ws, "payables", billID); b["createdByPrincipalKey"] != billRecorder {
+		t.Fatalf("bill creator = %v, want %s", b["createdByPrincipalKey"], billRecorder)
+	}
+	// Strip what names the creator, as for a bill recorded before this fix
+	// whose audit row is gone.
+	delete(wsFind(t, ws, "payables", billID), "createdByPrincipalKey")
+	logs, _ := ws["auditLogs"].([]any)
+	kept := []any{}
+	for _, raw := range logs {
+		if m, _ := raw.(map[string]any); m != nil && m["action"] == "Record Bill" && m["targetId"] == billID {
+			continue
+		}
+		kept = append(kept, raw)
+	}
+	ws["auditLogs"] = kept
+	edited, _ := json.Marshal(ws)
+	if ok, err := st.SaveWorkspace(ctx, store.SaveWorkspaceCommand{ExpectedRevision: rev, Payload: edited, Receipts: receipts}); err != nil || !ok {
+		t.Fatalf("save workspace: %v %v", ok, err)
+	}
+	code, body := humanCaller(t, base, "founder-director-01").do("bill.approve", map[string]any{"id": billID})
+	if code != 409 || !strings.Contains(fmt.Sprint(body["detail"]), "SOD_CREATOR_UNKNOWN") {
+		t.Fatalf("approve a bill with no known creator = %d %v, want 409 SOD_CREATOR_UNKNOWN", code, body["detail"])
+	}
+}
