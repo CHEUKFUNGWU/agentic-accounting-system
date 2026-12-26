@@ -23,6 +23,7 @@ var (
 	ErrAccountCodeRequired       = errors.New("account_code_required")
 	ErrInvalidAccountType        = errors.New("invalid_account_type")
 	ErrCounterpartyRequired      = errors.New("counterparty_required")
+	ErrAccountInUse              = errors.New("account_in_use") // REQ-0035 review P1-10
 )
 
 // Sentinels introduced by the SRC-0027 owner-decided rules (fiscal.go); the

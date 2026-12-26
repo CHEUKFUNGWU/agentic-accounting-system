@@ -1,6 +1,7 @@
 package pgx
 
 import (
+	"encoding/json"
 	"context"
 	"database/sql"
 	"fmt"
@@ -37,7 +38,7 @@ func accountByIDTx(tx *writeTx, accountID string) (*ledger.Account, error) {
 // UpsertAccount is lg.upsert_account: the stored row (or none) and the
 // payload go through the pure normalisation, then the row is inserted or
 // updated. `at` stamps created_at when the account is new.
-func (s *Store) UpsertAccount(ctx context.Context, entityCode string, payload ledger.AccountPayload, at string) (ledger.Account, error) {
+func (s *Store) UpsertAccount(ctx context.Context, entityCode string, payload ledger.AccountPayload, at string, audit *store.AuditRecord) (ledger.Account, error) {
 	// A first pass over no row yields the row's identity (and the pure
 	// refusals: ACCOUNT_CODE_REQUIRED, INVALID_ACCOUNT_TYPE).
 	probe, err := ledger.UpsertAccount(nil, entityCode, payload)
@@ -53,6 +54,31 @@ func (s *Store) UpsertAccount(ctx context.Context, entityCode string, payload le
 		account, err := ledger.UpsertAccount(existing, entityCode, payload)
 		if err != nil {
 			return err
+		}
+		if existing != nil {
+			var posted int
+			if err := tx.queryRow(`SELECT COUNT(*) FROM journal_lines l
+				JOIN journal_entries j ON j.journal_id = l.journal_id
+				WHERE j.entity_code = ? AND l.account_code = ? AND j.status IN ('POSTED', 'REVERSED')`,
+				entityCode, account.AccountCode).Scan(&posted); err != nil {
+				return fmt.Errorf("pgx: account posted lines: %w", err)
+			}
+			if posted > 0 {
+				if err := ledger.GuardPostedAccountChange(*existing, account); err != nil {
+					return err
+				}
+			}
+		}
+		if audit != nil {
+			rec := *audit
+			params, err := json.Marshal(map[string]any{"account_code": account.AccountCode, "before": existing, "after": account})
+			if err != nil {
+				return err
+			}
+			rec.ParamsJSON = string(params)
+			if err := appendAuditTx(tx, &rec); err != nil {
+				return err
+			}
 		}
 		if existing == nil {
 			ts, err := toTS(at)

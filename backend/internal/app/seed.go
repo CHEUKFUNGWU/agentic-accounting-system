@@ -184,7 +184,7 @@ func migrateEntityCore(ctx context.Context, st store.Store, entityCode, jurisdic
 			CashFlowActivity: &r.CashFlowActivity,
 			AllowManualJE:    &allow,
 		}
-		if _, err := st.UpsertAccount(ctx, entityCode, payload, at); err != nil {
+		if _, err := st.UpsertAccount(ctx, entityCode, payload, at, nil); err != nil {
 			return err
 		}
 	}

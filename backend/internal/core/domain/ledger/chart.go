@@ -198,3 +198,21 @@ func optNonEmpty(p *string) (string, bool) {
 }
 
 func strPtr(s string) *string { return &s }
+
+// GuardPostedAccountChange refuses a change that would rewrite what posted
+// entries mean (REQ-0035 review P1-10): once an account carries posted
+// lines, its type, normal balance and control-account flag stay as they
+// are. Renaming and reporting attributes remain editable.
+func GuardPostedAccountChange(existing, updated Account) error {
+	switch {
+	case existing.AccountType != updated.AccountType:
+		return fail(ErrAccountInUse, fmt.Sprintf("ACCOUNT_IN_USE: %s 已有過帳分錄，不可把科目類型由 %s 改為 %s。",
+			existing.AccountCode, existing.AccountType, updated.AccountType))
+	case existing.NormalBalance != updated.NormalBalance:
+		return fail(ErrAccountInUse, fmt.Sprintf("ACCOUNT_IN_USE: %s 已有過帳分錄，不可把正常餘額方向由 %s 改為 %s。",
+			existing.AccountCode, existing.NormalBalance, updated.NormalBalance))
+	case existing.IsControlAccount != updated.IsControlAccount:
+		return fail(ErrAccountInUse, fmt.Sprintf("ACCOUNT_IN_USE: %s 已有過帳分錄，不可變更控制科目標記。", existing.AccountCode))
+	}
+	return nil
+}

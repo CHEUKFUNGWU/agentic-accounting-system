@@ -741,3 +741,101 @@ func TestReviewP15EscalatedVoucherNeedsTheCPA(t *testing.T) {
 		t.Fatalf("status after the CPA = %v, want POSTED", s)
 	}
 }
+
+// putAccount sends a chart-of-accounts change as a human session.
+func putAccount(t *testing.T, base, cookie, csrf, entity, code string, body map[string]any) (int, map[string]any) {
+	t.Helper()
+	raw, _ := json.Marshal(body)
+	req, _ := http.NewRequest(http.MethodPut, base+"/api/v1/entities/"+entity+"/chart-of-accounts/"+code, bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cookie", cookie)
+	req.Header.Set("X-CSRF-Token", csrf)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("put account: %v", err)
+	}
+	defer resp.Body.Close()
+	out := map[string]any{}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+// TestReviewP110ChartChangesArePersonsAndGuarded: an agent cannot change the
+// chart; a person cannot change the type of an account with posted lines,
+// nor write to an unknown entity; every change leaves an audit row.
+func TestReviewP110ChartChangesArePersonsAndGuarded(t *testing.T) {
+	principals := append(append([]testPrincipal{}, counterexamplePrincipals...),
+		testPrincipal{PrincipalKey: "finance-manager-01", PositionID: "FINANCE_MANAGER", DisplayName: "Finance Manager Bot (財務經理)", IsHuman: false},
+		testPrincipal{PrincipalKey: "fm-human", PositionID: "FINANCE_MANAGER", DisplayName: "Finance manager operator", IsHuman: true})
+	base, provision := findingServer(t, principals)
+	for _, p := range principals {
+		pw := ""
+		if p.IsHuman {
+			pw = "pw"
+		}
+		if err := provision(context.Background(), p.PrincipalKey, pw); err != nil {
+			t.Fatalf("provision %s: %v", p.PrincipalKey, err)
+		}
+	}
+	req, _ := http.NewRequest(http.MethodPut, base+"/api/v1/entities/AU-OPC-01/chart-of-accounts/6998",
+		strings.NewReader(`{"account_name":"Bot account"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+apitest.Token("finance-manager-01"))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 403 {
+		t.Fatalf("agent chart change = %d, want 403", resp.StatusCode)
+	}
+
+	// Post a voucher on 1420 so the account carries posted lines.
+	jid := submittedVoucher(t, base, "P110 posted line")
+	for _, key := range []string{"gl-human", "cpa-griffin"} {
+		c, x := humanSession(t, base, key)
+		if code, body := humanPostBody(t, base+"/api/v1/vouchers/"+jid+"/approve", c, x); code != 200 {
+			t.Fatalf("%s approval: %d %s", key, code, body)
+		}
+	}
+	cookie, csrf := humanSession(t, base, "fm-human")
+	resp2, chart := doJSON(t, http.MethodGet, base+"/api/v1/entities/AU-OPC-01/chart-of-accounts", "", cookie, nil)
+	if resp2.StatusCode != 200 {
+		t.Fatalf("chart: %d", resp2.StatusCode)
+	}
+	var acct map[string]any
+	for _, raw := range chart["accounts"].([]any) {
+		if a := raw.(map[string]any); a["account_code"] == "1420" {
+			acct = a
+		}
+	}
+	if acct == nil {
+		t.Fatalf("chart has no 1420")
+	}
+	code, out := putAccount(t, base, cookie, csrf, "AU-OPC-01", "1420", map[string]any{"account_type": "EXPENSE", "fs_category": "OPEX"})
+	if code != 400 || !strings.Contains(fmt.Sprint(out["detail"]), "ACCOUNT_IN_USE") {
+		t.Fatalf("type change on a posted account = %d %v, want 400 ACCOUNT_IN_USE", code, out["detail"])
+	}
+	code, out = putAccount(t, base, cookie, csrf, "AU-OPC-01", "1420", map[string]any{
+		"account_name": "Prepayments (renamed)", "account_type": acct["account_type"], "normal_balance": acct["normal_balance"],
+		"fs_category": acct["fs_category"], "is_control_account": acct["is_control_account"]})
+	if code != 200 {
+		t.Fatalf("rename of a posted account = %d %v, want 200", code, out)
+	}
+	if code, out = putAccount(t, base, cookie, csrf, "NO-SUCH-01", "6990", map[string]any{"account_name": "x"}); code != 404 {
+		t.Fatalf("unknown entity = %d %v, want 404", code, out)
+	}
+	resp3, activity := doJSON(t, http.MethodGet, base+"/api/v1/audit/agent-activity?entity_code=AU-OPC-01", "", cookie, nil)
+	if resp3.StatusCode != 200 {
+		t.Fatalf("audit: %d", resp3.StatusCode)
+	}
+	audited := 0
+	for _, raw := range activity["activity"].([]any) {
+		if raw.(map[string]any)["tool"] == "rest:put_account" {
+			audited++
+		}
+	}
+	if audited != 1 {
+		t.Fatalf("put_account audit rows = %d, want 1 (the rename)", audited)
+	}
+}

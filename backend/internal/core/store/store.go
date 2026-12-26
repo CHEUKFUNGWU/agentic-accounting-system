@@ -234,7 +234,10 @@ type Store interface {
 
 	// Reference data (core/ledger.py). `at` stamps the row's created_at when
 	// a row is created.
-	UpsertAccount(ctx context.Context, entityCode string, payload ledger.AccountPayload, at string) (ledger.Account, error)
+	// UpsertAccount refuses to change the type, normal balance or control
+	// flag of an account with posted lines, and writes audit (when not nil)
+	// in the same transaction with the before and after rows as its params.
+	UpsertAccount(ctx context.Context, entityCode string, payload ledger.AccountPayload, at string, audit *AuditRecord) (ledger.Account, error)
 	ListTaxCodes(ctx context.Context, entityCode string) ([]TaxCode, error)
 	UpsertTaxCode(ctx context.Context, entityCode string, code TaxCode, at string) error
 	ListCounterparties(ctx context.Context, entityCode, counterpartyType string) ([]ledger.Counterparty, error)

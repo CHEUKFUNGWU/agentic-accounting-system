@@ -68,9 +68,27 @@ func (s *Server) handleChart(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"accounts": chart})
 }
 
+// handlePutAccount changes the chart of accounts. It is a person's change
+// (REQ-0035 review P1-10): control-account isolation and every statement
+// read the chart, so an agent may not rewrite it. The entity must exist, an
+// account with posted lines keeps its type, normal balance and control
+// flag, and the change is audited in its own transaction.
 func (s *Server) handlePutAccount(w http.ResponseWriter, r *http.Request) {
 	entity := chi.URLParam(r, "entityCode")
 	code := chi.URLParam(r, "accountCode")
+	p := principalFromContext(r.Context())
+	if p == nil || !p.Row.IsHuman {
+		writeDetail(w, http.StatusForbidden, "HUMAN_REVIEW_REQUIRED: Chart of accounts changes are made by a person.")
+		return
+	}
+	if _, err := s.deps.Store.Entity(r.Context(), entity); err != nil {
+		if store.KindOf(err) == store.KindEntityNotFound {
+			writeDetail(w, http.StatusNotFound, "ENTITY_NOT_FOUND: '"+entity+"'")
+			return
+		}
+		internalServerError(w)
+		return
+	}
 	body, _, ae := decodeJSONObject(w, r)
 	if ae != nil {
 		writeAPIError(w, ae)
@@ -87,7 +105,12 @@ func (s *Server) handlePutAccount(w http.ResponseWriter, r *http.Request) {
 		internalServerError(w)
 		return
 	}
-	acct, err := s.deps.Store.UpsertAccount(r.Context(), entity, payload, pyISO(s.deps.now()))
+	entityCode := entity
+	audit := &store.AuditRecord{
+		LogID: s.deps.newID(), Position: p.Position.PositionID, PrincipalKey: p.Row.PrincipalKey,
+		Tool: "rest:put_account", Outcome: "OK", EntityCode: &entityCode, CreatedAt: pyISO(s.deps.now()),
+	}
+	acct, err := s.deps.Store.UpsertAccount(r.Context(), entity, payload, pyISO(s.deps.now()), audit)
 	if err != nil {
 		writeDetail(w, http.StatusBadRequest, ledgerErrorMessage(err))
 		return

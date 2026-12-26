@@ -111,7 +111,7 @@ func testP5ReferenceData(t *testing.T, newStore func(t *testing.T) store.Store) 
 	// upsert_account: the pure defaults on a new row, the stored values kept
 	// on an update that omits them.
 	account, err := st.UpsertAccount(ctx, "SEED-A", ledger.AccountPayload{
-		AccountCode: strPtr("6999"), AccountName: strPtr("Provisional")}, at)
+		AccountCode: strPtr("6999"), AccountName: strPtr("Provisional")}, at, nil)
 	if err != nil {
 		t.Fatalf("upsert account: %v", err)
 	}
@@ -122,7 +122,7 @@ func testP5ReferenceData(t *testing.T, newStore func(t *testing.T) store.Store) 
 		t.Fatalf("new account = %+v, want the reference's defaults", account)
 	}
 	account, err = st.UpsertAccount(ctx, "SEED-A", ledger.AccountPayload{
-		AccountCode: strPtr("6999"), AccountName: strPtr("Renamed"), FSCategory: strPtr("COGS")}, at)
+		AccountCode: strPtr("6999"), AccountName: strPtr("Renamed"), FSCategory: strPtr("COGS")}, at, nil)
 	if err != nil {
 		t.Fatalf("update account: %v", err)
 	}
@@ -143,7 +143,7 @@ func testP5ReferenceData(t *testing.T, newStore func(t *testing.T) store.Store) 
 	if stored == nil || stored.AccountName != "Renamed" || stored.FSCategory != "COGS" {
 		t.Fatalf("chart row 6999 = %+v, want the upserted account", stored)
 	}
-	if _, err := st.UpsertAccount(ctx, "SEED-A", ledger.AccountPayload{}, at); store.KindOf(err) != "ACCOUNT_CODE_REQUIRED" {
+	if _, err := st.UpsertAccount(ctx, "SEED-A", ledger.AccountPayload{}, at, nil); store.KindOf(err) != "ACCOUNT_CODE_REQUIRED" {
 		t.Fatalf("blank account code: %v, want ACCOUNT_CODE_REQUIRED", err)
 	}
 
