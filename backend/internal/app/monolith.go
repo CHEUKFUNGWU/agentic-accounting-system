@@ -1042,6 +1042,66 @@ func reversalLinesForEntry(entry map[string]any, reason string) ([]any, error) {
 	return out, nil
 }
 
+// billOriginalEntry finds the posted entry that recorded a bill, so a void
+// or rejection reverses that entry and nothing else (review P1-3). A bill
+// recorded since the fix names its entry. An older bill falls back to its
+// memo and reference, and only when exactly one entry that is not already
+// reversed matches and credits 2010 with the bill amount.
+func billOriginalEntry(state, bill map[string]any) (map[string]any, error) {
+	mismatch := wsErr("ORIGINAL_ENTRY_MISMATCH: The reversal must link bill "+fmt.Sprint(bill["id"])+"'s original entry.", 409)
+	amount, err := wsMoney(bill["amount"], false, true)
+	if err != nil {
+		return nil, err
+	}
+	creditsBill := func(entry map[string]any) bool {
+		lines, _ := entry["lines"].([]any)
+		for _, raw := range lines {
+			l, _ := raw.(map[string]any)
+			if l == nil || l["accountCode"] != "2010" {
+				continue
+			}
+			cr, err := wsMoneyDefault(l, "credit", wsZero)
+			if err == nil && cr.Equal(amount) {
+				return true
+			}
+		}
+		return false
+	}
+	entries, _ := state["journalEntries"].([]any)
+	if id, _ := bill["originalEntryId"].(string); id != "" {
+		for _, raw := range entries {
+			entry, _ := raw.(map[string]any)
+			if entry == nil || entry["id"] != id {
+				continue
+			}
+			if entry["status"] != "Posted" || entry["reversedByBillId"] != nil || !creditsBill(entry) {
+				return nil, mismatch
+			}
+			return entry, nil
+		}
+		return nil, mismatch
+	}
+	var found map[string]any
+	for _, raw := range entries {
+		entry, _ := raw.(map[string]any)
+		if entry == nil || entry["status"] != "Posted" || entry["reversedByBillId"] != nil {
+			continue
+		}
+		if fmt.Sprint(entry["reference"]) != fmt.Sprint(bill["reference"]) ||
+			fmt.Sprint(entry["memo"]) != "Bill from "+fmt.Sprint(bill["vendor"]) || !creditsBill(entry) {
+			continue
+		}
+		if found != nil {
+			return nil, mismatch
+		}
+		found = entry
+	}
+	if found == nil {
+		return nil, mismatch
+	}
+	return found, nil
+}
+
 func wsMoneyDefault(m map[string]any, key string, def money.Money) (money.Money, error) {
 	v, ok := m[key]
 	if !ok {
@@ -1337,9 +1397,11 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 		}
 		wsListAppend(state, "payables", record)
 		lines, _ := s.pair(state, acct["code"].(string), "2010", amount)
-		if _, err := s.appendEntry(state, actor, "Bill from "+vendor, ref, lines, "", "Manual Entry", "Posted", nil); err != nil {
+		billEntry, err := s.appendEntry(state, actor, "Bill from "+vendor, ref, lines, "", "Manual Entry", "Posted", nil)
+		if err != nil {
 			return err
 		}
+		record["originalEntryId"] = billEntry["id"]
 		s.audit(state, actor, "Accounts Payable", "Record Bill", record["id"].(string),
 			"Recorded bill from "+vendor, amount)
 
@@ -1400,22 +1462,9 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 				reason = "Rejected"
 			}
 		}
-		var original map[string]any
-		if entries, ok := state["journalEntries"].([]any); ok {
-			for _, raw := range entries {
-				entry, _ := raw.(map[string]any)
-				if entry == nil || entry["status"] != "Posted" {
-					continue
-				}
-				if fmt.Sprint(entry["reference"]) == fmt.Sprint(record["reference"]) &&
-					fmt.Sprint(entry["memo"]) == "Bill from "+fmt.Sprint(record["vendor"]) {
-					original = entry
-					break
-				}
-			}
-		}
-		if original == nil {
-			return wsErr("ORIGINAL_ENTRY_MISMATCH: The reversal must link bill "+fmt.Sprint(record["id"])+"'s original entry.", 409)
+		original, err := billOriginalEntry(state, record)
+		if err != nil {
+			return err
 		}
 		reversal, err := reversalLinesForEntry(original, reason)
 		if err != nil {
@@ -1439,6 +1488,7 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 		}
 		record["voidReason"] = reason
 		record["voidedOriginalEntryId"] = original["id"]
+		original["reversedByBillId"] = record["id"]
 		amount, _ := wsMoney(record["amount"], false, true)
 		s.audit(state, actor, "Accounts Payable", "Resolve Bill", fmt.Sprint(record["id"]), label+" bill: "+reason, amount)
 

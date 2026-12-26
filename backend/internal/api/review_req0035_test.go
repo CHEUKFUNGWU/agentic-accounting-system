@@ -601,3 +601,39 @@ func TestReviewP12ReceivablesAndPayablesFlow(t *testing.T) {
 		t.Fatalf("trial balance = %d %v, want balanced", resp.StatusCode, tb["balanced"])
 	}
 }
+
+// recordedBill has the payables accountant record a bill and the CPA post it.
+func recordedBill(t *testing.T, base string, payload map[string]any) string {
+	t.Helper()
+	agentCaller(t, base, billRecorder).must("bill.create", payload)
+	ws := cpaPosts(t, base, humanCaller(t, base, "cpa-griffin").workspace(), "bill.create")
+	return lastID(t, ws, "payables")
+}
+
+// TestReviewP13VoidReversesItsOwnEntry: two bills from one vendor with one
+// invoice reference (a recorded duplicate override). Voiding each reverses
+// that bill's own entry, once.
+func TestReviewP13VoidReversesItsOwnEntry(t *testing.T) {
+	base := reviewServer(t)
+	first := recordedBill(t, base, map[string]any{"vendor": "Dup Co", "reference": "DUP-1", "dueDate": "2026-11-15",
+		"expenseAccountCode": "6250", "amount": 500})
+	second := recordedBill(t, base, map[string]any{"vendor": "Dup Co", "reference": "DUP-1", "dueDate": "2026-11-15",
+		"expenseAccountCode": "6250", "amount": 100,
+		"duplicateOverride": map[string]any{"reason": "second delivery on the same invoice"}})
+	fm := humanCaller(t, base, "fm-human")
+	start := postedNet(t, fm.workspace(), "2010")
+
+	ws := fm.must("bill.void", map[string]any{"id": second, "reason": "entered twice"})
+	if got := postedNet(t, ws, "2010") - start; got != 100 {
+		t.Fatalf("voiding the 100 bill moved 2010 by %v, want +100", got)
+	}
+	ws = fm.must("bill.void", map[string]any{"id": first, "reason": "disputed"})
+	if got := postedNet(t, ws, "2010") - start; got != 600 {
+		t.Fatalf("voiding both bills moved 2010 by %v, want +600", got)
+	}
+	a := wsFind(t, ws, "payables", first)["voidedOriginalEntryId"]
+	b := wsFind(t, ws, "payables", second)["voidedOriginalEntryId"]
+	if a == nil || a == b {
+		t.Fatalf("voids reversed entries %v and %v, want two different originals", a, b)
+	}
+}
