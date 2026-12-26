@@ -63,8 +63,9 @@ func Normalize(v any) any { return NormalizeWith(v, DefaultRules(), "") }
 //	    app_platform -> "<platform>" (the host OS that served the request);
 //	    the timestamp of a BACKUP_CREATED response -> "<timestamp>".
 //	R9  fabricated input-tax credit box -> "<tax-credit>" (opt-out).
-//	R10 voucher_no key -> "<voucher-no>"; 記-YYYY-MM-NNNN and JV-YYYY-NNNN,
-//	    whole or embedded (opt-in).
+//	R10 voucher_no key -> "<voucher-no>"; 記-YYYY-MM-NNNN, JV-YYYY-NNNN and
+//	    the period form JV-YYYY-MM-NNNN / JV-YYYY-Qn-NNNN (SRC-0033), whole
+//	    or embedded (opt-in).
 //	R11 the reporting_pack key is dropped (opt-in).
 func NormalizeWith(v any, rules Rules, dataDir string) any {
 	switch x := v.(type) {
@@ -287,8 +288,8 @@ var (
 	ajeIDRe          = regexp.MustCompile(`^AJE-[0-9A-Fa-f]{8}$`)
 	ajeNoRe          = regexp.MustCompile(`^AJE-[0-9]{4}-[0-9]{2}-[0-9A-Fa-f]{8}$`)
 	embedAJERe       = regexp.MustCompile(`AJE-(?:[0-9]{4}-[0-9]{2}-[0-9A-Fa-f]{8}|[0-9A-Fa-f]{8})`)
-	voucherNoRe      = regexp.MustCompile(`^(?:記-[0-9]{4}-[0-9]{2}-[0-9]{4}|JV-[0-9]{4}-[0-9]{4})$`)
-	embedVoucherNoRe = regexp.MustCompile(`記-[0-9]{4}-[0-9]{2}-[0-9]{4}|JV-[0-9]{4}-[0-9]{4}`)
+	voucherNoRe      = regexp.MustCompile(`^(?:記-[0-9]{4}-[0-9]{2}-[0-9]{4}|JV-[0-9]{4}-(?:[0-9]{2}-|Q[1-4]-)?[0-9]{4})$`)
+	embedVoucherNoRe = regexp.MustCompile(`記-[0-9]{4}-[0-9]{2}-[0-9]{4}|JV-[0-9]{4}-(?:[0-9]{2}-|Q[1-4]-)?[0-9]{4}`)
 )
 
 var hashKeys = map[string]bool{
