@@ -269,10 +269,10 @@ type Store interface {
 	// PostedEventBy); a command never creates delivery rows itself — only
 	// the orchestrator's EnsureDeliveries does, and its dispatcher works
 	// them through ClaimDueDeliveries and RecordDelivery.
-	EnsureDeliveries(ctx context.Context, targets []DeliveryTarget) (int, error)                                           // insert-if-absent delivery rows for every event matching a target's event_type; returns rows created
-	ClaimDueDeliveries(ctx context.Context, now string, leaseSeconds int, limit int) ([]Delivery, error)                   // one tx: due (next_attempt_at <= now, status PENDING) rows leased by moving next_attempt_at = now+lease
+	EnsureDeliveries(ctx context.Context, targets []DeliveryTarget) (int, error)                                                  // insert-if-absent delivery rows for every event matching a target's event_type; returns rows created
+	ClaimDueDeliveries(ctx context.Context, now string, leaseSeconds int, limit int) ([]Delivery, error)                          // one tx: due (next_attempt_at <= now, status PENDING) rows leased by moving next_attempt_at = now+lease
 	RecordDelivery(ctx context.Context, deliveryID, lease string, ok bool, errText string, at string, nextAttemptAt string) error // fenced by the claim's lease (review P2-16); updates the delivery (DISPATCHED, or PENDING with attempts+1 / FAILED when attempts exhausted) and recomputes the event status per §3.4
-	RecentOutboxEvents(ctx context.Context, limit int) ([]OutboxEventRow, error)                                           // newest first
+	RecentOutboxEvents(ctx context.Context, limit int) ([]OutboxEventRow, error)                                                  // newest first
 
 	// SeedMigrationJournal inserts a POSTED migration voucher and its ledger
 	// lines together, without sealing a chain block (the Python reference's
