@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -113,6 +114,7 @@ func TestBL28IngressReplayIsIdempotent(t *testing.T) {
 	if err := json.Unmarshal([]byte(splitBody), &split); err != nil {
 		t.Fatal(err)
 	}
+	split["evidence_uri"] = uploadedReceipt(t, base, token)
 	first, out1 := doJSON(t, http.MethodPost, base+"/api/v1/webhooks/personal-expense-split", token, "", split)
 	if first.StatusCode != 200 {
 		t.Fatalf("first split status = %d: %v", first.StatusCode, out1)
@@ -195,6 +197,7 @@ func TestBL07RESTMutationResponsesDoNotLeakReportingPack(t *testing.T) {
 	token := apitest.Token("ap-clerk-01")
 	var split map[string]any
 	_ = json.Unmarshal([]byte(splitBody), &split)
+	split["evidence_uri"] = uploadedReceipt(t, base, token)
 	resp, out := doJSON(t, http.MethodPost, base+"/api/v1/webhooks/personal-expense-split", token, "", split)
 	if resp.StatusCode != 200 {
 		t.Fatalf("split status = %d: %v", resp.StatusCode, out)
@@ -417,4 +420,16 @@ func TestRequiredQueryParametersMatchFastAPI(t *testing.T) {
 			t.Fatalf("%s validation = %v", path, entry)
 		}
 	}
+}
+
+// uploadedReceipt uploads a receipt to AU-OPC-01 and returns its document
+// id, which the expense split takes as its evidence (REQ-0035 review P2-10).
+func uploadedReceipt(t *testing.T, base, bearer string) string {
+	t.Helper()
+	doc := uploadMultipart(t, base+"/api/v1/documents", bearer, "receipt.pdf", "%PDF-1.4 receipt",
+		map[string]string{"entity_code": "AU-OPC-01", "doc_type": "RECEIPT"})
+	if d, ok := doc["document"].(map[string]any); ok {
+		return fmt.Sprint(d["document_id"])
+	}
+	return fmt.Sprint(doc["document_id"])
 }
