@@ -1072,3 +1072,36 @@ func TestReviewP29BillApprovalNeedsAKnownCreator(t *testing.T) {
 		t.Fatalf("approve a bill with no known creator = %d %v, want 409 SOD_CREATOR_UNKNOWN", code, body["detail"])
 	}
 }
+
+// REQ-0035 review P2-10: the personal expense split's evidence must be a
+// document uploaded to the entity; the reference defaulted to a sample URI
+// and took any text.
+func TestReviewP210SplitNeedsRealEvidence(t *testing.T) {
+	base := reviewServer(t)
+	ap := apitest.Token("ap-clerk-01")
+	doc := uploadMultipart(t, base+"/api/v1/documents", ap, "receipt.pdf", "%PDF-1.4 receipt",
+		map[string]string{"entity_code": "AU-OPC-01", "doc_type": "RECEIPT"})
+	docID := fmt.Sprint(doc["document_id"])
+	if d, ok := doc["document"].(map[string]any); ok {
+		docID = fmt.Sprint(d["document_id"])
+	}
+	split := func(evidence string) (int, map[string]any) {
+		body := map[string]any{"entity_code": "AU-OPC-01", "expense_description": "Founder phone",
+			"gross_amount_paid": "1100.0000", "tax_rate": "0.10", "business_use_pct": "0.60"}
+		if evidence != "" {
+			body["evidence_uri"] = evidence
+		}
+		resp, out := doJSON(t, http.MethodPost, base+"/api/v1/webhooks/personal-expense-split", ap, "", body)
+		return resp.StatusCode, out
+	}
+	if code, out := split(""); code != 400 || !strings.HasPrefix(fmt.Sprint(out["detail"]), "EVIDENCE_REQUIRED") {
+		t.Errorf("split with no evidence = %d %v, want 400 EVIDENCE_REQUIRED (no default receipt)", code, out["detail"])
+	}
+	if code, out := split("s3://agentic-evidence-vault/2026/10/mixed-receipt-101.pdf"); code != 400 ||
+		!strings.HasPrefix(fmt.Sprint(out["detail"]), "EVIDENCE_NOT_FOUND") {
+		t.Errorf("split with free-text evidence = %d %v, want 400 EVIDENCE_NOT_FOUND", code, out["detail"])
+	}
+	if code, out := split(docID); code != 200 {
+		t.Errorf("split with an uploaded receipt %s = %d %v, want 200", docID, code, out)
+	}
+}

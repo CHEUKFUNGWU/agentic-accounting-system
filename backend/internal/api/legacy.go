@@ -339,7 +339,10 @@ func (s *Server) handlePersonalExpenseSplit(w http.ResponseWriter, r *http.Reque
 		{"gross_amount_paid", false, "2200.0000"},
 		{"tax_rate", false, "0.10"},
 		{"business_use_pct", false, "0.70"},
-		{"evidence_uri", false, "s3://agentic-evidence-vault/2026/10/mixed-receipt-101.pdf"},
+		// No default evidence: the reference defaulted to a sample URI, so a
+		// request with no receipt passed the evidence rule (REQ-0035 review
+		// P2-10).
+		{"evidence_uri", false, ""},
 	}, map[string]any(body))
 	if len(details) > 0 {
 		writeAPIError(w, errValidation(details))
@@ -408,6 +411,13 @@ func (s *Server) handlePersonalExpenseSplit(w http.ResponseWriter, r *http.Reque
 		writeDetail(w, 400, "EVIDENCE_REQUIRED_VIOLATION: Every agentic journal proposal must include at least one immutable evidence URI.")
 		return
 	}
+	// The evidence must be a document uploaded to this entity, not free
+	// text (REQ-0035 review P2-10).
+	if doc, err := s.deps.Store.Document(r.Context(), vals["evidence_uri"]); err != nil ||
+		doc.EntityCode != entityCode || strings.HasPrefix(doc.Status, "VOID") {
+		writeDetail(w, 400, "EVIDENCE_NOT_FOUND: evidence_uri must name a document uploaded to "+entityCode+".")
+		return
+	}
 	onePointZero, _ := money.Parse("1.0000")
 	divisor := onePointZero.Add(rate)
 	quotient, err := gross.Div(divisor)
@@ -467,7 +477,6 @@ func (s *Server) handlePersonalExpenseSplit(w http.ResponseWriter, r *http.Reque
 		lineNo++
 	}
 	rawLines = append(rawLines, map[string]any{"line_number": lineNo, "account_code": "1110", "debit": "0.0000", "credit": gross.String(), "memo": "Paid from Business Bank Account"})
-
 	proposed := make([]positions.ProposedLine, 0, len(rawLines))
 	for _, l := range rawLines {
 		code, _ := l["account_code"].(string)
