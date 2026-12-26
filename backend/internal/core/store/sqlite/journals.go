@@ -450,16 +450,32 @@ func (s *Store) PostVoucher(ctx context.Context, cmd store.PostVoucherCommand) (
 		// the FOR UPDATE form is kept for parity and is a no-op here). The
 		// entity comes from the caller's dict, like the reference's
 		// post_voucher reads journal.get("entity_code").
+		// The lock is taken on the stored voucher's entity, not the one the
+		// caller's snapshot names (REQ-0035 review P3-2), and the entity's
+		// reporting status is read under it: a signed-off entity refuses
+		// the posting even when the lock landed between the check at
+		// submission and this posting (P2-14). The snapshot comparison
+		// below refuses a caller whose entity differs.
 		entityCode := snapshotString(cmd.Submitted, "entity_code")
+		var storedEntity sql.NullString
+		if err := tx.queryRow(`SELECT entity_code FROM journal_entries WHERE journal_id = ?`, cmd.JournalID).Scan(&storedEntity); err == nil && storedEntity.String != "" {
+			entityCode = storedEntity.String
+		} else if err != nil && err != sql.ErrNoRows {
+			return fmt.Errorf("sqlite: entity of voucher: %w", err)
+		}
 		if entityCode != "" {
-			var one int
-			err := tx.queryRow(`SELECT 1 FROM entities WHERE entity_code = ?`, entityCode).Scan(&one)
+			var reportingStatus string
+			err := tx.queryRow(`SELECT reporting_status FROM entities WHERE entity_code = ?`, entityCode).Scan(&reportingStatus)
 			if err == sql.ErrNoRows {
 				return &store.Error{Kind: store.KindEntityNotFound,
 					Message: fmt.Sprintf("ENTITY_NOT_FOUND: '%s'", entityCode)}
 			}
 			if err != nil {
 				return fmt.Errorf("sqlite: entity lock: %w", err)
+			}
+			if reportingStatus == "REVIEWED_AND_LOCKED" {
+				return &store.Error{Kind: "PERIOD_LOCKED",
+					Message: "PERIOD_LOCKED: 該賬套已簽核封存，不可再過賬。"}
 			}
 		}
 

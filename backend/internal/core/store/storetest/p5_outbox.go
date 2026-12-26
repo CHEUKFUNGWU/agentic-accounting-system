@@ -797,7 +797,9 @@ func AssertOutboxFailsClosed(t *testing.T, st store.Store, seedEntity func() err
 	}
 
 	// Commands that enlist nothing keep working on the older schema.
-	if err := st.SetReportingStatus(ctx, "E1", "REVIEWED_AND_LOCKED", nil); err != nil {
+	// A status other than the sign-off lock: a locked entity refuses
+	// postings (REQ-0035 review P2-14), and the postings below must run.
+	if err := st.SetReportingStatus(ctx, "E1", "IN_REVIEW", nil); err != nil {
 		t.Fatalf("a status change without an event on a pre-0009 database: %v", err)
 	}
 	if _, err := st.SaveJournal(ctx, store.SaveJournalCommand{
@@ -817,7 +819,7 @@ func AssertOutboxFailsClosed(t *testing.T, st store.Store, seedEntity func() err
 	if err := st.SetReportingStatus(ctx, "E1", "READY", &statusEvent); !missing(err) {
 		t.Fatalf("a status change with an event on a pre-0009 database: %v, want ErrOutboxTablesMissing", err)
 	}
-	if e, err := st.Entity(ctx, "E1"); err != nil || e.ReportingStatus != "REVIEWED_AND_LOCKED" {
+	if e, err := st.Entity(ctx, "E1"); err != nil || e.ReportingStatus != "IN_REVIEW" {
 		t.Fatalf("a refused status change wrote the status: %+v (err %v)", e, err)
 	}
 	if _, err := st.SaveJournal(ctx, store.SaveJournalCommand{

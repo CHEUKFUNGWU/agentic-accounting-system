@@ -1412,3 +1412,31 @@ func testPanicInWrite(t *testing.T, newStore func(t *testing.T) store.Store) {
 		t.Fatalf("write after a panicked transaction: %v", err)
 	}
 }
+
+// testPostAfterSignOffRefuses: a voucher submitted while the entity was open
+// is refused at posting once the entity is signed off and locked; the store
+// reads the status under the entity lock (review P2-14).
+func testPostAfterSignOffRefuses(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, hooks := open(t, newStore)
+	mustSeed(t, hooks, "E1")
+	if _, err := st.SaveJournal(ctx, store.SaveJournalCommand{
+		Entry: draftSnapshot("JV-LOCKRACE", "E1", "2026-10-15", "AUD", "10.0000"), At: SuiteAt}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetReportingStatus(ctx, "E1", "REVIEWED_AND_LOCKED", nil); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := st.Journal(ctx, "JV-LOCKRACE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = st.PostVoucher(ctx, store.PostVoucherCommand{JournalID: "JV-LOCKRACE", Submitted: snap,
+		Approver: approver, PostedAt: SuiteAt})
+	if store.KindOf(err) != "PERIOD_LOCKED" {
+		t.Fatalf("posting into a signed-off entity = %v, want PERIOD_LOCKED", err)
+	}
+	if err := st.SetReportingStatus(ctx, "NOPE", "REVIEWED_AND_LOCKED", nil); store.KindOf(err) != store.KindEntityNotFound {
+		t.Fatalf("locking a missing entity = %v, want ENTITY_NOT_FOUND (review P3-5)", err)
+	}
+}

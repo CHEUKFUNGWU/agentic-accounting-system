@@ -81,6 +81,7 @@ func RunSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 	t.Run("ExceptionsQueue", func(t *testing.T) { testExceptions(t, newStore) })
 	t.Run("ResolveMissAuditsNothing", func(t *testing.T) { testResolveMissAuditsNothing(t, newStore) })
 	t.Run("PanicInWriteReleasesTheTransaction", func(t *testing.T) { testPanicInWrite(t, newStore) })
+	t.Run("PostAfterSignOffRefuses", func(t *testing.T) { testPostAfterSignOffRefuses(t, newStore) })
 	t.Run("AuthLookups", func(t *testing.T) { testAuthLookups(t, newStore) })
 	t.Run("BackupRestoreRoundTrip", func(t *testing.T) { testBackupRestore(t, newStore) })
 	t.Run("B04FailureMidPostingRollsBack", func(t *testing.T) { testB04FailureMidPosting(t, newStore) })
