@@ -398,7 +398,7 @@ func attach_evidence(ctx context.Context, d *Dependencies, args map[string]json.
 	contentB64 := argString(args, "content_base64", "")
 	mime := argString(args, "mime", "")
 
-	snap, err := d.Store.Journal(ctx, journalID)
+	snap, err := d.scopedJournal(ctx, journalID)
 	if err != nil {
 		if store.KindOf(err) == store.KindVoucherNotFound {
 			return nil, toolerrf(CodeVoucherNotFound, "'%s'", journalID)
@@ -463,7 +463,7 @@ func submit_voucher(ctx context.Context, d *Dependencies, args map[string]json.R
 		return nil, err
 	}
 	journalID := argString(args, "journal_id", "")
-	snap, err := d.Store.Journal(ctx, journalID)
+	snap, err := d.scopedJournal(ctx, journalID)
 	if err != nil {
 		if store.KindOf(err) == store.KindVoucherNotFound {
 			return nil, toolerrf(CodeVoucherNotFound, "'%s'", journalID)
@@ -530,7 +530,7 @@ func void_voucher(ctx context.Context, d *Dependencies, args map[string]json.Raw
 	if strings.TrimSpace(reason) == "" {
 		return nil, toolerrf(CodeReasonRequired, "作廢必須填寫理由。")
 	}
-	snap, err := d.Store.Journal(ctx, journalID)
+	snap, err := d.scopedJournal(ctx, journalID)
 	if err != nil {
 		if store.KindOf(err) == store.KindVoucherNotFound {
 			return nil, toolerrf(CodeVoucherNotFound, "'%s'", journalID)
@@ -572,7 +572,7 @@ func reverse_voucher(ctx context.Context, d *Dependencies, args map[string]json.
 	if strings.TrimSpace(reason) == "" {
 		return nil, toolerrf(CodeReasonRequired, "沖銷必須填寫理由。")
 	}
-	snap, err := d.Store.Journal(ctx, journalID)
+	snap, err := d.scopedJournal(ctx, journalID)
 	if err != nil {
 		if store.KindOf(err) == store.KindVoucherNotFound {
 			return nil, toolerrf(CodeVoucherNotFound, "'%s'", journalID)

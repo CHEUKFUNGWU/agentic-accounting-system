@@ -1975,12 +1975,12 @@
   },
   {
    "name": "l aje unknown entity",
-   "status": 400,
+   "status": 403,
    "headers": {
     "content-type": "application/json"
    },
    "body": {
-    "detail": "Unknown entity_code: XX"
+    "detail": "ENTITY_OUT_OF_SCOPE: Agents work in AU-OPC-01 only."
    }
   },
   {

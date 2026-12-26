@@ -23,7 +23,7 @@ type ToolFunc func(ctx context.Context, d *Dependencies, args map[string]json.Ra
 // Handlers is the frozen tool-name → implementation table. The names are
 // the versioned contract of ADR-0001 D1.
 func Handlers() map[string]ToolFunc {
-	return map[string]ToolFunc{
+	table := map[string]ToolFunc{
 		"whoami":                       whoami,
 		"list_accounts":                list_accounts,
 		"get_account_ledger":           get_account_ledger,
@@ -43,6 +43,11 @@ func Handlers() map[string]ToolFunc {
 		"get_agent_activity":           get_agent_activity,
 		"get_unreviewed_agent_entries": get_unreviewed_agent_entries,
 	}
+	// Every tool works in the served entity only (REQ-0035 review P1-13).
+	for name, fn := range table {
+		table[name] = scopeToDefaultEntity(fn)
+	}
+	return table
 }
 
 // ---------------------------------------------------------------------------
@@ -112,6 +117,11 @@ func resolve_exception(ctx context.Context, d *Dependencies, args map[string]jso
 	note := argString(args, "note", "")
 	if trimSpace(note) == "" {
 		return nil, toolerrf(CodeNoteRequired, "結案必須說明處理方式。")
+	}
+	if inScope, err := d.exceptionInScope(ctx, exceptionID); err != nil {
+		return nil, err
+	} else if !inScope {
+		return nil, toolerrf(CodeExceptionNotFound, "'%s'", exceptionID)
 	}
 	_, ok, err := d.Store.ResolveException(ctx, store.ResolveExceptionCommand{
 		ExceptionID:            exceptionID,

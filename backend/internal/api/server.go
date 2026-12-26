@@ -112,6 +112,10 @@ func (s *Server) Handler() http.Handler {
 				writeAPIError(ow, err)
 				return
 			}
+			if err := s.enforceEntityScope(p, r); err != nil {
+				writeAPIError(ow, err)
+				return
+			}
 			r = r.WithContext(context.WithValue(r.Context(), principalKey{}, p))
 		}
 		s.mux.ServeHTTP(ow, r)

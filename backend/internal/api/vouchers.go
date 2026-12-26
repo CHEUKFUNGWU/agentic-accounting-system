@@ -225,6 +225,10 @@ func (s *Server) handleCreateVoucher(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entityCode, period := vals["entity_code"], vals["period"]
+	if apiErr := checkEntity(principalFromContext(r.Context()), entityCode); apiErr != nil {
+		writeAPIError(w, apiErr)
+		return
+	}
 	accountingDate := vals["accounting_date"]
 	if ent, err := s.deps.Store.Entity(r.Context(), entityCode); err == nil && ent.ReportingStatus == "REVIEWED_AND_LOCKED" {
 		writeDetail(w, 400, "PERIOD_LOCKED: 該賬套已簽核封存，不可再新增憑證。")

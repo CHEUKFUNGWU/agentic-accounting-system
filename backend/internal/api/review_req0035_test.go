@@ -288,6 +288,16 @@ func TestReviewP01ReviewRevalidatesAllocation(t *testing.T) {
 
 func uploadMultipart(t *testing.T, url, bearer, filename, content string, fields map[string]string) map[string]any {
 	t.Helper()
+	status, out := postMultipart(t, url, bearer, filename, content, fields)
+	if status != 200 {
+		t.Fatalf("upload status = %d: %v", status, out)
+	}
+	return out
+}
+
+// postMultipart uploads one file and returns the status and the JSON body.
+func postMultipart(t *testing.T, url, bearer, filename, content string, fields map[string]string) (int, map[string]any) {
+	t.Helper()
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 	for k, v := range fields {
@@ -309,10 +319,7 @@ func uploadMultipart(t *testing.T, url, bearer, filename, content string, fields
 	defer resp.Body.Close()
 	out := map[string]any{}
 	_ = json.NewDecoder(resp.Body).Decode(&out)
-	if resp.StatusCode != 200 {
-		t.Fatalf("upload status = %d: %v", resp.StatusCode, out)
-	}
-	return out
+	return resp.StatusCode, out
 }
 
 // assertEvidenceDownloadInert checks that a downloaded evidence file cannot
@@ -874,5 +881,78 @@ func TestReviewP112MonolithFindingsOnTheRESTSurface(t *testing.T) {
 	inv := wsFind(t, ws, "receivables", lastID(t, ws, "receivables"))
 	if inv["agingBucket"] == "Current" || inv["status"] != "Overdue" {
 		t.Fatalf("BL-35 aging of an invoice due 2026-08-15 = %v/%v, want overdue", inv["agingBucket"], inv["status"])
+	}
+}
+
+// REQ-0035 review P1-13: an agent works in AU-OPC-01 only. Another entity in
+// the path, the query or the body is refused, a list with no entity filter
+// shows the desktop entity only, and another entity's voucher addressed by
+// id is refused. The CPA, a person, still reads the group.
+func TestReviewP113AgentsStayInTheirEntity(t *testing.T) {
+	base := reviewServer(t)
+	cookie, _ := humanSession(t, base, "cpa-griffin")
+	resp, out := doJSON(t, http.MethodGet, base+"/api/v1/vouchers", "", cookie, nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("cpa list: %d %v", resp.StatusCode, out)
+	}
+	other, otherEntity := "", ""
+	for _, v := range out["vouchers"].([]any) {
+		row := v.(map[string]any)
+		if e, _ := row["entity_code"].(string); e != "AU-OPC-01" {
+			other, otherEntity = row["journal_id"].(string), e
+			break
+		}
+	}
+	if other == "" {
+		t.Fatal("the seed has no voucher outside AU-OPC-01 to probe with")
+	}
+
+	agent := apitest.Token("finance-manager-01")
+	for _, path := range []string{
+		"/api/v1/entities/" + otherEntity + "/chart-of-accounts",
+		"/api/v1/entities/" + otherEntity + "/periods",
+		"/api/v1/reporting/" + otherEntity + "/2026-10",
+		"/api/v1/vouchers?entity_code=" + otherEntity,
+		"/api/v1/ledger/trial-balance?entity_code=" + otherEntity + "&period=2026-10",
+		"/api/v1/vouchers/" + other,
+	} {
+		resp, out := doJSON(t, http.MethodGet, base+path, agent, "", nil)
+		if resp.StatusCode != 403 || !strings.HasPrefix(fmt.Sprint(out["detail"]), "ENTITY_OUT_OF_SCOPE") {
+			t.Errorf("agent GET %s = %d %v, want 403 ENTITY_OUT_OF_SCOPE", path, resp.StatusCode, out)
+		}
+	}
+	resp, out = doJSON(t, http.MethodGet, base+"/api/v1/vouchers", agent, "", nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("agent list: %d %v", resp.StatusCode, out)
+	}
+	for _, v := range out["vouchers"].([]any) {
+		if e := v.(map[string]any)["entity_code"]; e != "AU-OPC-01" {
+			t.Fatalf("agent's unfiltered list shows %v", e)
+		}
+	}
+	resp, out = doJSON(t, http.MethodGet, base+"/api/v1/ledger/journals", agent, "", nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("agent journals: %d %v", resp.StatusCode, out)
+	}
+	for _, v := range out["journals"].([]any) {
+		if e := v.(map[string]any)["entity_code"]; e != "AU-OPC-01" {
+			t.Fatalf("agent's journal ledger shows %v", e)
+		}
+	}
+
+	draft := prepaidDraft("P113 other entity")
+	draft["entity_code"] = otherEntity
+	resp, out = doJSON(t, http.MethodPost, base+"/api/v1/vouchers", apitest.Token("ap-clerk-01"), "", draft)
+	if resp.StatusCode != 403 || !strings.HasPrefix(fmt.Sprint(out["detail"]), "ENTITY_OUT_OF_SCOPE") {
+		t.Errorf("agent voucher in %s = %d %v, want 403 ENTITY_OUT_OF_SCOPE", otherEntity, resp.StatusCode, out)
+	}
+	if status, got := postMultipart(t, base+"/api/v1/documents", apitest.Token("ap-clerk-01"), "bill.pdf", "%PDF-1.4 bill",
+		map[string]string{"entity_code": otherEntity, "doc_type": "BILL"}); status != 403 || !strings.HasPrefix(fmt.Sprint(got["detail"]), "ENTITY_OUT_OF_SCOPE") {
+		t.Errorf("agent document in %s = %d %v, want 403 ENTITY_OUT_OF_SCOPE", otherEntity, status, got)
+	}
+
+	resp, out = doJSON(t, http.MethodGet, base+"/api/v1/vouchers/"+other, "", cookie, nil)
+	if resp.StatusCode != 200 {
+		t.Errorf("cpa reads %s's voucher = %d %v, want 200", otherEntity, resp.StatusCode, out)
 	}
 }

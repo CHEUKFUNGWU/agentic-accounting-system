@@ -324,11 +324,14 @@ func (s *Server) handleCashFlowBreakdown(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleLedgerJournals(w http.ResponseWriter, r *http.Request) {
+	p := principalFromContext(r.Context())
 	s.journalMu.RLock()
 	journals := make([]any, 0, len(s.journalOrder))
 	for _, id := range s.journalOrder {
 		if j, ok := s.journalCache[id]; ok {
-			journals = append(journals, j)
+			if inAgentScope(p, cachedEntity(j)) {
+				journals = append(journals, j)
+			}
 		}
 	}
 	s.journalMu.RUnlock()
@@ -337,11 +340,14 @@ func (s *Server) handleLedgerJournals(w http.ResponseWriter, r *http.Request) {
 		internalServerError(w)
 		return
 	}
-	if events == nil {
-		events = []store.OutboxEventRow{}
+	scoped := []store.OutboxEventRow{}
+	for _, e := range events {
+		if inAgentScope(p, e.EntityCode) {
+			scoped = append(scoped, e)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"journals": journals, "recent_outbox_events": events,
+		"journals": journals, "recent_outbox_events": scoped,
 	})
 }
 

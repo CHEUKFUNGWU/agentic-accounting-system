@@ -390,12 +390,12 @@
   },
   {
    "name": "unknown entity",
-   "status": 400,
+   "status": 403,
    "headers": {
     "content-type": "application/json"
    },
    "body": {
-    "detail": "COA_MISSING_ACCOUNT: 科目 6100, 1420 不存在於科目表。"
+    "detail": "ENTITY_OUT_OF_SCOPE: Agents work in AU-OPC-01 only."
    }
   },
   {

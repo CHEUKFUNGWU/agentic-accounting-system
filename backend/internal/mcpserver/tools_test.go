@@ -778,3 +778,68 @@ func TestReviewP19AttachEvidenceNeedsThePreparer(t *testing.T) {
 		t.Fatalf("evidence after a refused attach = %v, want none", ev)
 	}
 }
+
+// REQ-0035 review P1-13: a role server works in the desktop entity only. A
+// call naming another entity is refused, and another entity's voucher reads
+// as not found, whether the bot reads it or writes to it.
+func TestReviewP113ToolsStayInTheDefaultEntity(t *testing.T) {
+	d, path := newToolDeps(t)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`INSERT INTO entities (entity_code, legal_name, entity_structure, jurisdiction,
+		currency, accounting_standard, tax_id, reporting_status, created_at)
+		VALUES ('HK-OPC-01', 'Other Entity', 'OPC_LIMITED', 'HK', 'HKD', 'HKFRS', '1', 'READY', '2026-10-01 00:00:00')`); err != nil {
+		t.Fatal(err)
+	}
+	snap := seedDraft(t, d, "jv-au", "DRAFT", "ap-clerk-01", [][2]string{{"2110", ""}, {"6100", ""}}, "")
+	other := voucher.Snapshot{}
+	for k, v := range snap {
+		other[k] = v
+	}
+	other["journal_id"] = rawOf("jv-hk")
+	other["entity_code"] = rawOf("HK-OPC-01")
+	other["currency"] = rawOf("HKD")
+	if _, err := d.Store.SaveJournal(context.Background(), store.SaveJournalCommand{Entry: other, At: "2026-10-12T08:00:00+00:00"}); err != nil {
+		t.Fatalf("seed other entity draft: %v", err)
+	}
+
+	for _, tc := range []struct{ tool, entity string }{
+		{"list_vouchers", "HK-OPC-01"},
+		{"list_accounts", "HK-OPC-01"},
+		{"get_reporting_pack", "HK-OPC-01"},
+		{"list_exceptions", "HK-OPC-01"},
+		{"list_vouchers", ""},
+		{"raise_exception", "HK-OPC-01"},
+	} {
+		args := map[string]any{"entity_code": tc.entity, "subject": "s", "detail": "d"}
+		if _, err := call(t, d, "FINANCE_MANAGER", tc.tool, args); refusalCode(err) != CodeEntityOutOfScope {
+			t.Errorf("%s with entity %q = %v, want %s", tc.tool, tc.entity, err, CodeEntityOutOfScope)
+		}
+	}
+	if _, err := call(t, d, "FINANCE_MANAGER", "get_voucher", map[string]any{"journal_id": "jv-hk"}); refusalCode(err) != CodeVoucherNotFound {
+		t.Errorf("get_voucher on another entity = %v, want %s", err, CodeVoucherNotFound)
+	}
+	if _, err := call(t, d, "AP_CLERK", "submit_voucher", map[string]any{"journal_id": "jv-hk"}); refusalCode(err) != CodeVoucherNotFound {
+		t.Errorf("submit_voucher on another entity = %v, want %s", err, CodeVoucherNotFound)
+	}
+	if _, err := call(t, d, "FINANCE_MANAGER", "get_voucher", map[string]any{"journal_id": "jv-au"}); err != nil {
+		t.Errorf("get_voucher in the served entity: %v", err)
+	}
+	if _, err := call(t, d, "FINANCE_MANAGER", "list_vouchers", map[string]any{"entity_code": "AU-OPC-01"}); err != nil {
+		t.Errorf("list_vouchers in the served entity: %v", err)
+	}
+
+	hk, err := d.Store.RaiseException(context.Background(), store.RaiseExceptionCommand{Record: store.Exception{
+		ExceptionID: "exc-hk", EntityCode: "HK-OPC-01", Subject: "s", Detail: "d",
+		RaisedByPrincipalKey: "x", RaisedByPosition: "GL_ACCOUNTANT", Status: "OPEN",
+	}, At: "2026-10-12T08:00:00+00:00"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call(t, d, "FINANCE_MANAGER", "resolve_exception", map[string]any{"exception_id": hk.ExceptionID, "note": "done"}); refusalCode(err) != CodeExceptionNotFound {
+		t.Errorf("resolve_exception on another entity = %v, want %s", err, CodeExceptionNotFound)
+	}
+}

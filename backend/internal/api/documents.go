@@ -71,6 +71,13 @@ func (s *Server) handleCreateDocument(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, errValidation(details))
 		return
 	}
+	if apiErr := checkEntity(principalFromContext(r.Context()), entityCode); apiErr != nil {
+		writeAPIError(w, apiErr)
+		if file != nil {
+			_ = file.Close()
+		}
+		return
+	}
 	defer file.Close()
 	p := principalFromContext(r.Context())
 	docType := strings.ToUpper(func() string {
