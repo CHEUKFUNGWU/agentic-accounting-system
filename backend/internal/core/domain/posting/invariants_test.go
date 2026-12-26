@@ -468,3 +468,35 @@ func TestReviewMetadataGuards(t *testing.T) {
 }
 
 func strPtr(s string) *string { return &s }
+
+// TestReviewP23PlanHoldsTheEntryInvariants: the posting plan itself refuses
+// an entry that does not balance, a line with both sides, a negative amount,
+// or header totals that differ from the lines (REQ-0035 review P2-3).
+func TestReviewP23PlanHoldsTheEntryInvariants(t *testing.T) {
+	cases := map[string][]map[string]any{
+		"unbalanced": {
+			{"line_number": 1, "account_code": "6100", "debit": "100.0000", "credit": "0.0000"},
+			{"line_number": 2, "account_code": "1110", "debit": "0.0000", "credit": "90.0000"},
+		},
+		"both sides": {
+			{"line_number": 1, "account_code": "6100", "debit": "100.0000", "credit": "100.0000"},
+			{"line_number": 2, "account_code": "1110", "debit": "0.0000", "credit": "0.0000"},
+		},
+		"negative": {
+			{"line_number": 1, "account_code": "6100", "debit": "-100.0000", "credit": "0.0000"},
+			{"line_number": 2, "account_code": "1110", "debit": "0.0000", "credit": "-100.0000"},
+		},
+		"header differs": {
+			{"line_number": 1, "account_code": "6100", "debit": "50.0000", "credit": "0.0000"},
+			{"line_number": 2, "account_code": "1110", "debit": "0.0000", "credit": "50.0000"},
+		},
+	}
+	for name, lines := range cases {
+		t.Run(name, func(t *testing.T) {
+			in := testInput(t)
+			in = reparse(t, in, docSet(t, in.CurrentDoc, "lines", lines))
+			_, err := Plan(in)
+			wantKind(t, err, KindUnbalancedEntry)
+		})
+	}
+}

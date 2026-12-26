@@ -157,9 +157,17 @@ var humanApprover = posting.Approver{PrincipalID: "human-cpa", PrincipalKey: "cp
 func seedDraft(t *testing.T, d *Dependencies, id, status, preparerKey string, lines [][2]string, evidenceSHA string) voucher.Snapshot {
 	t.Helper()
 	entryLines := make([]map[string]any, 0, len(lines))
+	// A line marked "" is a debit and any other mark a credit. When no line
+	// is marked, the last line is the credit, so the seeded entry balances
+	// against its 80/80 header (the posting invariants refuse anything else,
+	// REQ-0035 review P2-3).
+	anyCredit := false
+	for _, pair := range lines {
+		anyCredit = anyCredit || pair[1] != ""
+	}
 	for i, pair := range lines {
 		debit, credit := "0.0000", "0.0000"
-		if pair[1] == "" {
+		if pair[1] == "" && (anyCredit || i < len(lines)-1) {
 			debit = "80.0000"
 		} else {
 			credit = "80.0000"

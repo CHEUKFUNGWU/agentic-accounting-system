@@ -176,6 +176,9 @@ func Plan(in Input) (PostingPlan, error) {
 	if err != nil {
 		return PostingPlan{}, err
 	}
+	if err := checkRowInvariants(in.Current, rows); err != nil {
+		return PostingPlan{}, err
+	}
 	// 11. The posted reversal's rows must exactly mirror the original's
 	// persisted rows (the net-to-zero guarantee in its reference form).
 	if original != nil {
