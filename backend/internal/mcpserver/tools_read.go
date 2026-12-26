@@ -432,6 +432,7 @@ func get_reporting_pack(ctx context.Context, d *Dependencies, args map[string]js
 		Period:          period,
 		ReportingStatus: entity.ReportingStatus,
 		Rows:            rows,
+		CashFlow:        &reporting.PackCashFlowSource{Chart: chart, Lines: lines, Start: bounds.Start, End: bounds.End},
 	})
 	if err != nil {
 		return nil, err

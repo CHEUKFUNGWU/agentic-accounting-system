@@ -618,8 +618,8 @@
    "name": "l reporting pack after split",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "accounting_standard": "AASB_TIER2",
@@ -701,17 +701,17 @@
      "currency": "AUD",
      "direct_method_operating_memo": [
       {
-       "amount": "127000.0000",
+       "amount": "77500.0000",
        "label": "Cash Received from Customers (銷售商品、提供勞務收到的現金)",
        "statement_ref": "AR"
       },
       {
-       "amount": "-53270.0000",
+       "amount": "-770.0000",
        "label": "Cash Paid to Suppliers & Employees (購買商品、接受勞務及營運支付的現金)",
        "statement_ref": "AP"
       },
       {
-       "amount": "15000.0000",
+       "amount": "0.0000",
        "label": "Cash Paid for Taxes & Levies (支付的各項稅費)",
        "statement_ref": "TAX"
       }
@@ -763,14 +763,14 @@
      ],
      "investing_activities": [
       {
-       "amount": "-12000.0000",
+       "amount": "0.0000",
        "label": "Payments for Property, Plant & Equipment (購建固定資產支付的現金)",
        "statement_ref": "FA"
       }
      ],
      "net_cash_from_financing_activities": "-330.0000",
-     "net_cash_from_investing_activities": "-12000.0000",
-     "net_cash_from_operating_activities": "88730.0000",
+     "net_cash_from_investing_activities": "0.0000",
+     "net_cash_from_operating_activities": "76730.0000",
      "net_increase_in_cash": "76400.0000",
      "opening_cash_balance": "85000.0000",
      "period": "2026-10",

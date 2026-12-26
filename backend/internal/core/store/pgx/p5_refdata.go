@@ -1,9 +1,9 @@
 package pgx
 
 import (
-	"encoding/json"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strings"
 

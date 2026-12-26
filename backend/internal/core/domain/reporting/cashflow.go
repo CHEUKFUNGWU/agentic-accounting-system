@@ -65,6 +65,18 @@ type ClassifiedFlows struct {
 	FinancingDirector money.Money       `json:"financing_director"`
 	NetIncrease       money.Money       `json:"net_increase"`
 	NonCash           []NonCashMovement `json:"non_cash"`
+	// ByCategory is the matched cash per counterpart category, inflows
+	// positive and outflows negative, in first-appearance order: the
+	// by-nature breakdown on actual cash legs (REQ-0035 review P1-11).
+	ByCategory []CategoryFlow `json:"-"`
+}
+
+// CategoryFlow is one counterpart category's matched cash: Inflow and
+// Outflow are both positive amounts.
+type CategoryFlow struct {
+	FSCategory string
+	Inflow     money.Money
+	Outflow    money.Money
 }
 
 // memoGroup assigns a category to one of the reference's three
@@ -161,9 +173,21 @@ func ClassifyCashFlows(chart []ledger.Account, lines []ledger.Line, start, end s
 	}
 	// addFlow books one matched amount into its activity bucket, the memo
 	// buckets, and the financing split.
+	categoryIndex := map[string]int{}
 	addFlow := func(in bool, fsCategory string, amount money.Money) error {
 		if amount.IsZero() {
 			return nil
+		}
+		idx, seen := categoryIndex[fsCategory]
+		if !seen {
+			idx = len(flows.ByCategory)
+			categoryIndex[fsCategory] = idx
+			flows.ByCategory = append(flows.ByCategory, CategoryFlow{FSCategory: fsCategory, Inflow: zeroQ4, Outflow: zeroQ4})
+		}
+		if in {
+			flows.ByCategory[idx].Inflow = flows.ByCategory[idx].Inflow.Add(amount)
+		} else {
+			flows.ByCategory[idx].Outflow = flows.ByCategory[idx].Outflow.Add(amount)
 		}
 		var target *money.Money
 		switch activityOf(fsCategory) {

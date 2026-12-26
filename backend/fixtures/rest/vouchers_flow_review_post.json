@@ -1200,8 +1200,8 @@
    "name": "cash-flow-breakdown",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "closing": "162500.0000",
@@ -1210,50 +1210,14 @@
     "entity_code": "AU-OPC-01",
     "inflows": [
      {
-      "account_type": "REVENUE",
-      "amount": "150000.0000",
-      "fs_category": "REVENUE"
-     },
-     {
-      "account_type": "LIABILITY",
-      "amount": "15000.0000",
-      "fs_category": "TAX_PAYABLE"
-     },
-     {
-      "account_type": "LIABILITY",
-      "amount": "5500.0000",
-      "fs_category": "AP_ACCRUAL"
+      "account_type": "ASSET",
+      "amount": "77500.0000",
+      "fs_category": "AR"
      }
     ],
     "movement": "77500.0000",
     "opening": "85000.0000",
-    "outflows": [
-     {
-      "account_type": "EXPENSE",
-      "amount": "27500.0000",
-      "fs_category": "OPEX"
-     },
-     {
-      "account_type": "EXPENSE",
-      "amount": "24000.0000",
-      "fs_category": "COGS"
-     },
-     {
-      "account_type": "ASSET",
-      "amount": "23000.0000",
-      "fs_category": "AR"
-     },
-     {
-      "account_type": "ASSET",
-      "amount": "12000.0000",
-      "fs_category": "FIXED_ASSET"
-     },
-     {
-      "account_type": "ASSET",
-      "amount": "6500.0000",
-      "fs_category": "PREPAY_TAX"
-     }
-    ],
+    "outflows": [],
     "period": "2026-10",
     "period_end": "2026-10-31",
     "period_start": "2026-10-01",

@@ -208,3 +208,15 @@ func bucketRows(order []string, amount map[string]money.Money, kinds map[string]
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Amount.Cmp(rows[j].Amount) > 0 })
 	return rows, nil
 }
+
+// CashFlowBuckets renders by-nature amounts (inflows positive, outflows
+// negative) as the breakdown's two bucket lists, largest first. The REST
+// breakdown feeds it the reporting package's classification of actual cash
+// legs (REQ-0035 review P1-11).
+func CashFlowBuckets(order []string, amount map[string]money.Money, kinds map[string]string) (inflows, outflows []CashFlowBucket, err error) {
+	if inflows, err = bucketRows(order, amount, kinds, 1); err != nil {
+		return nil, nil, err
+	}
+	outflows, err = bucketRows(order, amount, kinds, -1)
+	return inflows, outflows, err
+}

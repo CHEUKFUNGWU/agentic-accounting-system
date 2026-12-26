@@ -12,6 +12,8 @@ import (
 
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/app"
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/domain/ledger"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/domain/reporting"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/money"
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/store"
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/mcpserver"
 )
@@ -275,6 +277,45 @@ func (s *Server) handleCashFlowBreakdown(w http.ResponseWriter, r *http.Request)
 		internalServerError(w)
 		return
 	}
+	// The buckets are the actual cash legs by counterpart category, not the
+	// gross of every noncash line of a cash entry, and an account without a
+	// mapped category refuses the report instead of landing in OTHER
+	// (REQ-0035 review P1-11, BL-18).
+	flows, err := reporting.ClassifyCashFlows(chart, lines, report.PeriodStart, report.PeriodEnd)
+	if err != nil {
+		writeDetail(w, http.StatusBadRequest, ledgerErrorMessage(err))
+		return
+	}
+	order := make([]string, 0, len(flows.ByCategory))
+	amount := map[string]money.Money{}
+	kinds := map[string]string{}
+	derived, err := money.Parse("0.0000")
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	for _, c := range flows.ByCategory {
+		net := c.Inflow.Sub(c.Outflow)
+		order = append(order, c.FSCategory)
+		amount[c.FSCategory] = net
+		derived = derived.Add(net)
+		for _, a := range chart {
+			if a.FSCategory == c.FSCategory {
+				kinds[c.FSCategory] = a.AccountType
+				break
+			}
+		}
+	}
+	if report.Inflows, report.Outflows, err = ledger.CashFlowBuckets(order, amount, kinds); err != nil {
+		internalServerError(w)
+		return
+	}
+	if derived, err = derived.Round(4, money.RoundHalfEven); err != nil {
+		internalServerError(w)
+		return
+	}
+	report.DerivedMovement = derived
+	report.Ties = derived.Equal(report.Movement)
 	if ent, err := s.deps.Store.Entity(r.Context(), entity); err == nil {
 		cur := ent.Currency
 		report.Currency = &cur

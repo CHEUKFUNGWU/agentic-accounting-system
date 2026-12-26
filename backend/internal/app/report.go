@@ -30,14 +30,19 @@ func GenerateReport(ctx context.Context, st store.Store, entityCode, period stri
 		}
 		return nil, err
 	}
-	if _, err := ledger.PeriodBounds(period); err != nil {
+	bounds, err := ledger.PeriodBounds(period)
+	if err != nil {
 		return nil, err
 	}
 	structure, err := reporting.ParseLegalStructure(entity.EntityStructure)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := trialBalanceReportRows(ctx, st, entityCode, period)
+	chart, lines, err := reportLedger(ctx, st, entityCode)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := ledger.TrialBalanceReportRows(chart, lines, entityCode, period)
 	if err != nil {
 		return nil, err
 	}
@@ -86,6 +91,7 @@ func GenerateReport(ctx context.Context, st store.Store, entityCode, period stri
 		Rows:            rows,
 		PersonalSplits:  postedSplits,
 		CustomAJEs:      ajes,
+		CashFlow:        &reporting.PackCashFlowSource{Chart: chart, Lines: lines, Start: bounds.Start, End: bounds.End},
 	})
 	if err != nil {
 		return nil, err
@@ -94,23 +100,32 @@ func GenerateReport(ctx context.Context, st store.Store, entityCode, period stri
 }
 
 func trialBalanceReportRows(ctx context.Context, st store.Store, entityCode, period string) ([]ledger.TrialBalanceReportRow, error) {
-	chart, err := st.Chart(ctx, entityCode, true)
+	chart, lines, err := reportLedger(ctx, st, entityCode)
 	if err != nil {
 		return nil, err
 	}
+	return ledger.TrialBalanceReportRows(chart, lines, entityCode, period)
+}
+
+// reportLedger loads the chart and the posted lines a report reads.
+func reportLedger(ctx context.Context, st store.Store, entityCode string) ([]ledger.Account, []ledger.Line, error) {
+	chart, err := st.Chart(ctx, entityCode, true)
+	if err != nil {
+		return nil, nil, err
+	}
 	rows, err := st.LedgerLines(ctx, store.LedgerLinesQuery{EntityCode: entityCode})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	lines := make([]ledger.Line, 0, len(rows))
 	for _, r := range rows {
 		l, err := LedgerLineOf(r)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		lines = append(lines, l)
 	}
-	return ledger.TrialBalanceReportRows(chart, lines, entityCode, period)
+	return chart, lines, nil
 }
 
 // LedgerLineOf converts a persisted ledger row to the pure ledger value.
