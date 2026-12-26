@@ -168,6 +168,11 @@ type Delivery struct {
 	AggregateID  string
 	Payload      []byte
 	EventPayload []byte
+	// Lease is the claim's fencing token: RecordDelivery records an outcome
+	// only while the delivery still holds this lease, so a worker whose
+	// lease expired and was re-claimed cannot overwrite the newer claim
+	// (REQ-0035 review P2-16).
+	Lease string
 }
 
 // OutboxEventColumns is the outbox_events read list (the PostgreSQL adapter

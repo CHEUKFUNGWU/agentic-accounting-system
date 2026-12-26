@@ -129,7 +129,7 @@ func (o *Orchestrator) DispatchOnce(ctx context.Context) (DispatchReport, error)
 			// A delivery with no matching rule cannot be sent; count it as a
 			// failure so it never masquerades as dispatched.
 			next := o.iso(now.Add(o.retryDelay))
-			if err := o.store.RecordDelivery(ctx, d.DeliveryID, false, "unknown subscription", o.iso(now), next); err != nil {
+			if err := o.store.RecordDelivery(ctx, d.DeliveryID, d.Lease, false, "unknown subscription", o.iso(now), next); err != nil {
 				return report, err
 			}
 			report.Failed++
@@ -137,13 +137,13 @@ func (o *Orchestrator) DispatchOnce(ctx context.Context) (DispatchReport, error)
 		}
 		if err := o.send(ctx, *sub, d); err != nil {
 			next := o.iso(now.Add(o.retryDelay))
-			if rerr := o.store.RecordDelivery(ctx, d.DeliveryID, false, err.Error(), o.iso(now), next); rerr != nil {
+			if rerr := o.store.RecordDelivery(ctx, d.DeliveryID, d.Lease, false, err.Error(), o.iso(now), next); rerr != nil {
 				return report, rerr
 			}
 			report.Failed++
 			continue
 		}
-		if err := o.store.RecordDelivery(ctx, d.DeliveryID, true, "", o.iso(now), ""); err != nil {
+		if err := o.store.RecordDelivery(ctx, d.DeliveryID, d.Lease, true, "", o.iso(now), ""); err != nil {
 			return report, err
 		}
 		report.Sent++

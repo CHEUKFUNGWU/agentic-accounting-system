@@ -104,6 +104,7 @@ func RunSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 	t.Run("P5OutboxClaimRace", func(t *testing.T) { testP5OutboxClaimRace(t, newStore) })
 	t.Run("P5OutboxRecentOrder", func(t *testing.T) { testP5OutboxRecentOrder(t, newStore) })
 	t.Run("P5OutboxArguments", func(t *testing.T) { testP5OutboxArguments(t, newStore) })
+	t.Run("P5OutboxLeaseFencing", func(t *testing.T) { testP5OutboxLeaseFencing(t, newStore) })
 	// The pure helpers of the outbox types: no store, so it runs once per
 	// adapter binary rather than per database.
 	t.Run("P5OutboxHelpers", func(t *testing.T) { testP5OutboxHelpers(t) })
