@@ -601,10 +601,16 @@ func (s *MonolithService) appendEntry(state map[string]any, actor *WorkspaceActo
 			desc = fmt.Sprint(memoVal)
 		}
 		desc = truncateRunes(desc, 500)
-		normalized = append(normalized, map[string]any{
+		row := map[string]any{
 			"id": s.newUUID(), "accountCode": acct["code"], "accountName": acct["name"],
 			"description": desc, "debit": wsNum(dr), "credit": wsNum(cr),
-		})
+		}
+		// A control-account line keeps its allocation so a draft is settled
+		// against the same document when a reviewer posts it (review P0-1).
+		if alloc, ok := line["allocation"].(map[string]any); ok && alloc != nil {
+			row["allocation"] = alloc
+		}
+		normalized = append(normalized, row)
 	}
 	if !totalDr.Equal(totalCr) || totalDr.Cmp(wsZero) <= 0 {
 		return nil, wsErr("UNBALANCED_ENTRY: Journal debits and credits must be equal and positive.")
@@ -1791,8 +1797,17 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 		lines, _ := record["lines"].([]any)
 		attachments, _ := record["attachments"].([]any)
 		source, _ := record["source"].(string)
+		// The subledger may have moved since drafting: revalidate the
+		// allocations against it and settle them with the posting (P0-1).
+		allocations, err := validateControlAllocations(state, lines)
+		if err != nil {
+			return err
+		}
 		entry, err := s.appendEntry(state, nil, record["memo"], record["reference"], lines, record["date"], source, "Posted", attachments)
 		if err != nil {
+			return err
+		}
+		if err := applyControlAllocations(state, allocations); err != nil {
 			return err
 		}
 		// Remove the original draft row.
