@@ -226,6 +226,26 @@ func DeriveBalances(chart []Account, lines []Line, entityCode, periodCode string
 	if err != nil {
 		return nil, err
 	}
+	// Profit and loss accounts start each fiscal year at zero: their lines
+	// before the year carry into the retained earnings account's opening
+	// instead (REQ-0035 review P2-5, SRC-0033). No closing entry is posted;
+	// the roll-forward is the trial balance's view of the books.
+	fyStart := fmt.Sprintf("%04d-01-01", span.FiscalYear)
+	target := retainedEarningsTarget(chart)
+	isPL := map[string]bool{}
+	for _, a := range chart {
+		if profitAndLoss(a) {
+			isPL[a.AccountCode] = true
+		}
+	}
+	priorEarnings := zeroQ4
+	if target != "" {
+		for _, l := range allLines {
+			if isPL[l.AccountCode] && l.AccountingDate < fyStart {
+				priorEarnings = priorEarnings.Add(l.FuncDebit.Sub(l.FuncCredit))
+			}
+		}
+	}
 	out := make([]AccountBalance, 0, len(chart))
 	for _, account := range chart {
 		b := AccountBalance{
@@ -251,8 +271,14 @@ func DeriveBalances(chart []Account, lines []Line, entityCode, periodCode string
 					b.OpCredit = b.OpCredit.Add(cr)
 				}
 			} else if l.AccountingDate < span.Start {
+				if target != "" && isPL[account.AccountCode] && l.AccountingDate < fyStart {
+					continue
+				}
 				b.Opening = b.Opening.Add(dr.Sub(cr))
 			}
+		}
+		if account.AccountCode == target {
+			b.Opening = b.Opening.Add(priorEarnings)
 		}
 		if b.Opening, err = q4(b.Opening); err != nil {
 			return nil, err
@@ -553,4 +579,30 @@ func AccountLedger(chart []Account, lines []Line, entityCode, accountCode, perio
 		})
 	}
 	return report, nil
+}
+
+// RetainedEarningsCode is the account that receives prior fiscal years'
+// profit and loss in the trial balance's opening (REQ-0035 review P2-5).
+const RetainedEarningsCode = "3200"
+
+// retainedEarningsTarget names the account that takes prior years' profit
+// and loss: the retained earnings account, or, in a chart without one, the
+// first equity account. With no equity account the balances stay
+// cumulative, as before the roll-forward.
+func retainedEarningsTarget(chart []Account) string {
+	first := ""
+	for _, a := range chart {
+		if a.AccountCode == RetainedEarningsCode {
+			return a.AccountCode
+		}
+		if first == "" && a.AccountType == "EQUITY" {
+			first = a.AccountCode
+		}
+	}
+	return first
+}
+
+// profitAndLoss reports whether an account closes to retained earnings.
+func profitAndLoss(a Account) bool {
+	return a.AccountType == "REVENUE" || a.AccountType == "EXPENSE"
 }

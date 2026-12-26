@@ -963,6 +963,22 @@
       "unadjusted_debit": "0.0000"
      },
      {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjusted_credit": "0.0000",
+      "adjusted_debit": "0.0000",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "opening_balance": "0.0000",
+      "period_op_credit": "0.0000",
+      "period_op_debit": "0.0000",
+      "statement_destination": "BALANCE_SHEET (B/S)",
+      "statement_ref": "EQ",
+      "unadjusted_credit": "0.0000",
+      "unadjusted_debit": "0.0000"
+     },
+     {
       "account_code": "4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
       "account_type": "REVENUE",
@@ -1949,6 +1965,22 @@
       "statement_destination": "BALANCE_SHEET (B/S)",
       "statement_ref": "EQ",
       "unadjusted_credit": "100000.0000",
+      "unadjusted_debit": "0.0000"
+     },
+     {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjusted_credit": "0.0000",
+      "adjusted_debit": "0.0000",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "opening_balance": "0.0000",
+      "period_op_credit": "0.0000",
+      "period_op_debit": "0.0000",
+      "statement_destination": "BALANCE_SHEET (B/S)",
+      "statement_ref": "EQ",
+      "unadjusted_credit": "0.0000",
       "unadjusted_debit": "0.0000"
      },
      {
@@ -2941,6 +2973,22 @@
       "unadjusted_debit": "0.0000"
      },
      {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjusted_credit": "0.0000",
+      "adjusted_debit": "0.0000",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "opening_balance": "0.0000",
+      "period_op_credit": "0.0000",
+      "period_op_debit": "0.0000",
+      "statement_destination": "BALANCE_SHEET (B/S)",
+      "statement_ref": "EQ",
+      "unadjusted_credit": "0.0000",
+      "unadjusted_debit": "0.0000"
+     },
+     {
       "account_code": "4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
       "account_type": "REVENUE",
@@ -3927,6 +3975,22 @@
       "statement_destination": "BALANCE_SHEET (B/S)",
       "statement_ref": "EQ",
       "unadjusted_credit": "100000.0000",
+      "unadjusted_debit": "0.0000"
+     },
+     {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjusted_credit": "0.0000",
+      "adjusted_debit": "0.0000",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "opening_balance": "0.0000",
+      "period_op_credit": "0.0000",
+      "period_op_debit": "0.0000",
+      "statement_destination": "BALANCE_SHEET (B/S)",
+      "statement_ref": "EQ",
+      "unadjusted_credit": "0.0000",
       "unadjusted_debit": "0.0000"
      },
      {
@@ -4919,6 +4983,22 @@
       "unadjusted_debit": "0.0000"
      },
      {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjusted_credit": "0.0000",
+      "adjusted_debit": "0.0000",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "opening_balance": "0.0000",
+      "period_op_credit": "0.0000",
+      "period_op_debit": "0.0000",
+      "statement_destination": "BALANCE_SHEET (B/S)",
+      "statement_ref": "EQ",
+      "unadjusted_credit": "0.0000",
+      "unadjusted_debit": "0.0000"
+     },
+     {
       "account_code": "4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
       "account_type": "REVENUE",
@@ -5908,6 +5988,22 @@
       "unadjusted_debit": "0.0000"
      },
      {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjusted_credit": "0.0000",
+      "adjusted_debit": "0.0000",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "opening_balance": "0.0000",
+      "period_op_credit": "0.0000",
+      "period_op_debit": "0.0000",
+      "statement_destination": "BALANCE_SHEET (B/S)",
+      "statement_ref": "EQ",
+      "unadjusted_credit": "0.0000",
+      "unadjusted_debit": "0.0000"
+     },
+     {
       "account_code": "4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
       "account_type": "REVENUE",
@@ -6894,6 +6990,22 @@
       "statement_destination": "BALANCE_SHEET (B/S)",
       "statement_ref": "EQ",
       "unadjusted_credit": "100000.0000",
+      "unadjusted_debit": "0.0000"
+     },
+     {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjusted_credit": "0.0000",
+      "adjusted_debit": "0.0000",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "opening_balance": "0.0000",
+      "period_op_credit": "0.0000",
+      "period_op_debit": "0.0000",
+      "statement_destination": "BALANCE_SHEET (B/S)",
+      "statement_ref": "EQ",
+      "unadjusted_credit": "0.0000",
       "unadjusted_debit": "0.0000"
      },
      {

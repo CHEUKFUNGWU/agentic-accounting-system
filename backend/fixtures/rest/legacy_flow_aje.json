@@ -480,8 +480,8 @@
    "name": "l trial-balance",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "entity_code": "AU-OPC-01",
@@ -646,6 +646,23 @@
       "normal_balance": "CREDIT",
       "opening": "-100000.0000",
       "opening_side": "CREDIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "EQ"
+     },
+     {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "0.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "0.0000",
+      "fs_category": "EQUITY",
+      "normal_balance": "CREDIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
       "period_credit": "0.0000",
       "period_debit": "0.0000",
       "statement_ref": "EQ"
@@ -1648,6 +1665,22 @@
       "statement_destination": "BALANCE_SHEET (B/S)",
       "statement_ref": "EQ",
       "unadjusted_credit": "100000.0000",
+      "unadjusted_debit": "0.0000"
+     },
+     {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjusted_credit": "0.0000",
+      "adjusted_debit": "0.0000",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "opening_balance": "0.0000",
+      "period_op_credit": "0.0000",
+      "period_op_debit": "0.0000",
+      "statement_destination": "BALANCE_SHEET (B/S)",
+      "statement_ref": "EQ",
+      "unadjusted_credit": "0.0000",
       "unadjusted_debit": "0.0000"
      },
      {
