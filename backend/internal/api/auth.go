@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/domain/positions"
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/store"
@@ -258,7 +259,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil || host == "" {
 		host = "unknown"
 	}
-	buckets := [2]string{store.TokenDigest("ip:" + host), store.TokenDigest("user:" + username)}
+	// The account's bucket is keyed by account and address together
+	// (REQ-0035 review P3-10): failures from one address no longer lock the
+	// account for everyone else; the address bucket still caps that address.
+	buckets := loginBuckets(host, username)
 	if err := s.deps.Store.ReserveLoginBudget(r.Context(), buckets, now); err != nil {
 		if store.KindOf(err) == store.KindLoginThrottled {
 			writeAPIError(w, &apiError{status: http.StatusTooManyRequests,
@@ -272,11 +276,19 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	row, err := s.deps.Store.PrincipalByKey(r.Context(), username)
 	valid := false
+	verified := false
 	var secret string
 	if err == nil && row.IsHuman && row.Status == "ACTIVE" {
 		if secret, err = s.deps.Store.PrincipalSecret(r.Context(), row.PrincipalID); err == nil {
 			valid = mcproles.VerifyPHC(password, secret) == nil
+			verified = true
 		}
+	}
+	// An unknown, inactive or passwordless account still pays for one hash
+	// check, so the answer's timing does not tell which accounts exist
+	// (REQ-0035 review P3-10).
+	if !verified {
+		_ = mcproles.VerifyPHC(password, dummyPasswordHash())
 	}
 	if !valid || err != nil {
 		_ = s.deps.Store.RecordLoginFailure(r.Context(), buckets, username, now)
@@ -399,4 +411,27 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(b[i:])
+}
+
+var (
+	dummyHashOnce sync.Once
+	dummyHash     string
+)
+
+// dummyPasswordHash is a real hash of a random value, verified when the
+// account has none, so a failed login costs the same either way.
+func dummyPasswordHash() string {
+	dummyHashOnce.Do(func() {
+		h, err := app.HashPassword(randomToken(24))
+		if err == nil {
+			dummyHash = h
+		}
+	})
+	return dummyHash
+}
+
+// loginBuckets are the throttle buckets of one login attempt: the address,
+// and the account at that address.
+func loginBuckets(host, username string) [2]string {
+	return [2]string{store.TokenDigest("ip:" + host), store.TokenDigest("user:" + username + "\x00ip:" + host)}
 }
