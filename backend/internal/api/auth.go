@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/app"
 	"net"
 	"net/http"
 	"sort"
@@ -195,6 +196,11 @@ func (s *Server) enforceAccess(p *Principal, r *http.Request) *apiError {
 	if strings.HasSuffix(path, "/review") || strings.HasSuffix(path, "/approve") || strings.HasSuffix(path, "/reject") {
 		if !pos.CanReview {
 			return errDetail(http.StatusForbidden, "REVIEW_PERMISSION_REQUIRED")
+		}
+		// Agents never approve (REQ-0035 review P2-23). The review service
+		// refuses them too; this keeps the wall at the door.
+		if !p.Row.IsHuman {
+			return errDetail(http.StatusForbidden, app.HumanReviewerRequired)
 		}
 		return nil
 	}

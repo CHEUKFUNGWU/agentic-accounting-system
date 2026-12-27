@@ -1245,3 +1245,36 @@ func TestReviewP222OnlyAPersonClosesAnException(t *testing.T) {
 		t.Fatalf("second resolve of a closed exception = %v %v, want 404", r2.StatusCode, err)
 	}
 }
+
+// REQ-0035 review P2-23: agents that hold a reviewing position are refused
+// at the REST door for every review route.
+func TestReviewP223ReviewingAgentsCannotApproveOverREST(t *testing.T) {
+	principals := append([]testPrincipal{
+		{PrincipalKey: "gl-chief-01", PositionID: "GL_ACCOUNTANT", DisplayName: "GL Chief Bot", IsHuman: false},
+	}, reviewPrincipals...)
+	base, provision := findingServer(t, principals)
+	for _, p := range principals {
+		pw := ""
+		if p.IsHuman {
+			pw = "pw"
+		}
+		if err := provision(context.Background(), p.PrincipalKey, pw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, agent := range []string{"finance-manager-01", "gl-chief-01"} {
+		for _, route := range []struct {
+			path string
+			body map[string]any
+		}{
+			{"/api/v1/vouchers/jv-any/approve", map[string]any{}},
+			{"/api/v1/vouchers/jv-any/reject", map[string]any{"reason": "no"}},
+			{"/api/v1/journals/jv-any/review", map[string]any{"action": "APPROVE"}},
+		} {
+			resp, body := doJSON(t, http.MethodPost, base+route.path, apitest.Token(agent), "", route.body)
+			if resp.StatusCode != 403 || !strings.HasPrefix(fmt.Sprint(body["detail"]), "HUMAN_REVIEWER_REQUIRED") {
+				t.Errorf("%s %s = %d %v, want 403 HUMAN_REVIEWER_REQUIRED", agent, route.path, resp.StatusCode, body["detail"])
+			}
+		}
+	}
+}
