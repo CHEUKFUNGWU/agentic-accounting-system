@@ -96,7 +96,7 @@ go run ./cmd/aasd periods open AU-OPC-01 -from 2027-01 -to 2027-12 # a range, at
 go run ./cmd/aasd periods list AU-OPC-01
 ```
 
-A month that already exists is left as it is and reported with its status, so a closed or locked period is never reopened. Nothing opens future months automatically. A signed-in person can also open one month with `POST /api/v1/entities/{entity}/periods`.
+A month that already exists is left as it is and reported with its status, so a closed or locked period is never reopened, and a new month that would come before a closed or locked one is refused. Nothing opens future months automatically. A signed-in person can also open one month with `POST /api/v1/entities/{entity}/periods`.
 
 ## Migrations
 

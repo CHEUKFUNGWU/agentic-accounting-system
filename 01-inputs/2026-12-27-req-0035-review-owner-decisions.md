@@ -134,6 +134,6 @@ Inferred by the assistant, not stated by the owner:
 - P2-4 says "adjustments made by a person". The assistant reads an adjustment as an entry in the `AJE_MONTH_END` or `RJE_RECLASS` layer whose creator's principal row is a person, and added an endpoint for a person to open a period, since posting now needs one.
 - P2-10 says "the role that records the entry". The assistant gave 2190 and 1110 to the payables accountant for the split only, leaving its scope for other vouchers unchanged, so the bank account stays with the cashier elsewhere.
 
-- The period command (`aasd periods open`) opens months only, at most 12 in one run, never opens future months by itself, and leaves a stored period of any status as it is. Like `aasd auth` it is a local operator command with no principal of its own; agents have no route to it. The owner named none of these limits.
+- The period command (`aasd periods open`) opens months only, at most 12 in one run, never opens future months by itself, and leaves a stored period of any status as it is, and refuses a new month behind a period that is no longer OPEN. The REST endpoint for one month keeps its earlier behaviour. Like `aasd auth` it is a local operator command with no principal of its own; agents have no route to it. The owner named none of these limits.
 
 These decisions do not change REQ-0035's status.

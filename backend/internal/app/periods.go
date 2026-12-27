@@ -28,7 +28,8 @@ type OpenedPeriod struct {
 // same way POST /api/v1/entities/{entity}/periods does for one month
 // (REQ-0035 review P2-4: posting needs a stored period). A month that is
 // already stored is left exactly as it is, so a closed or locked period is
-// never reopened. Nothing is opened unless every input is valid.
+// never reopened, and no new month may sit behind a period that is no
+// longer OPEN. Nothing is opened unless every input is valid.
 func OpenPeriods(ctx context.Context, st store.Store, entityCode, from, to string, now time.Time) ([]OpenedPeriod, error) {
 	if to == "" {
 		to = from
@@ -63,6 +64,23 @@ func OpenPeriods(ctx context.Context, st store.Store, entityCode, from, to strin
 	stored := make(map[string]bool, len(existing))
 	for _, p := range existing {
 		stored[p.PeriodCode] = true
+	}
+	// A new month behind a period that is no longer OPEN would let entries
+	// post behind a close, so the whole run is refused.
+	for _, code := range codes {
+		if stored[code] {
+			continue
+		}
+		span, err := ledger.PeriodBounds(code)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range existing {
+			if p.Status != "OPEN" && span.End <= p.EndDate {
+				return nil, refuse(code + " is not after " + p.PeriodCode + ", which is " + p.Status +
+					". Opening it would let entries post behind a closed period.")
+			}
+		}
 	}
 	at := pyISO(now)
 	out := make([]OpenedPeriod, 0, len(codes))

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/app"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/store"
 )
 
 const periodsUsage = `usage:
@@ -19,7 +20,8 @@ const periodsUsage = `usage:
 open opens each month from -from to -to (inclusive; -to defaults to -from)
 for one entity, at most 12 months in one run, so entries can post into
 them. A month that already exists is left as it is: a closed or locked
-period is never reopened. list prints every stored period and its status.
+period is never reopened, and no new month may come before one that is
+no longer OPEN. list prints every stored period and its status.
 
 Like "aasd auth", this is a local operator command: it opens the store the
 server would use. Agents cannot reach it; they only have their MCP tools.
@@ -84,7 +86,10 @@ func runPeriods(ctx context.Context, args []string, out io.Writer, now time.Time
 		}
 		if len(periods) == 0 {
 			if _, err := opened.store.Entity(ctx, entity); err != nil {
-				return fmt.Errorf("%w: Unknown entity %s.", app.ErrOperatorInput, entity)
+				if store.KindOf(err) == store.KindEntityNotFound {
+					return fmt.Errorf("%w: Unknown entity %s.", app.ErrOperatorInput, entity)
+				}
+				return err
 			}
 		}
 		for _, p := range periods {

@@ -84,7 +84,8 @@ func checkPeriodsOpenRange(t *testing.T, f fixture) {
 	}
 }
 
-// A period that is no longer OPEN stays as it is: open never reopens it.
+// A period that is no longer OPEN stays as it is: open never reopens it,
+// and never opens a new month behind it.
 func TestPeriodsOpenLeavesClosedPeriodAsIs(t *testing.T) {
 	f := sqliteFixture(t)
 	if _, err := f.periods("list", "AU-OPC-01"); err != nil { // seeds the store
@@ -110,6 +111,15 @@ func TestPeriodsOpenLeavesClosedPeriodAsIs(t *testing.T) {
 	out, _ = f.periods("list", "AU-OPC-01")
 	if !strings.Contains(out, "2026-09\tHARD_CLOSE\t") {
 		t.Fatalf("2026-09 changed after open:\n%s", out)
+	}
+	// A new month behind the closed one is refused, and the run opens nothing.
+	if _, err := f.periods("open", "AU-OPC-01", "-from", "2026-08", "-to", "2027-01"); err == nil ||
+		!strings.Contains(err.Error(), "behind a closed period") {
+		t.Fatalf("open 2026-08 behind a closed 2026-09: err = %v", err)
+	}
+	out, _ = f.periods("list", "AU-OPC-01")
+	if strings.Contains(out, "2026-08") || strings.Contains(out, "2027-01") {
+		t.Fatalf("a refused run stored a period:\n%s", out)
 	}
 }
 
