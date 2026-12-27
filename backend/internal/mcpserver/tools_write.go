@@ -521,7 +521,7 @@ func submit_voucher(ctx context.Context, d *Dependencies, args map[string]json.R
 	}
 
 	reviewer := sess.Position
-	if preparer, ok := d.positionForPrincipal(snapString(snap, "created_by_principal_key")); ok {
+	if preparer, ok := d.positionForPrincipal(ctx, snapString(snap, "created_by_principal_key")); ok {
 		reviewer = positions.RequiredReviewer(preparer)
 	}
 	snap["status"] = rawOf("PENDING_CHECKER")

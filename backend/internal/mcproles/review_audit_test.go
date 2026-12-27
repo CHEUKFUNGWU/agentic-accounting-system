@@ -294,3 +294,51 @@ func TestReviewP219WriteToolsHonourIdempotencyKeys(t *testing.T) {
 		t.Fatalf("raise_exception audit rows = %d, want one per call (2)", raises)
 	}
 }
+
+// REQ-0035 review P2-20: a voucher prepared by an agent that is in the
+// principals table but not in the seed catalog (aasd auth create-agent)
+// still reaches its reviewer's queue.
+func TestReviewP220NewAgentsVouchersReachTheReviewQueue(t *testing.T) {
+	base, _, path := auditHarness(t)
+	clerk := mustDial(t, base+RolePath(positions.POSITIONS["AP_CLERK"]), bearerOf("ap-clerk-01"))
+	res, err := clerk.CallTool(context.Background(), &mcp.CallToolParams{Name: "create_voucher", Arguments: map[string]any{
+		"accounting_date": "2026-10-12", "memo": "p220 new agent", "basis": "TEMPLATE",
+		"lines": []any{
+			map[string]any{"account_code": "6100", "debit": "10.0000", "credit": "0.0000"},
+			map[string]any{"account_code": "2110", "debit": "0.0000", "credit": "10.0000"},
+		},
+	}})
+	if err != nil || res.IsError {
+		t.Fatalf("create_voucher: %v %+v", err, res)
+	}
+	var created struct {
+		JournalID string `json:"journal_id"`
+	}
+	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &created); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{
+		`INSERT INTO principals (principal_id, principal_key, display_name, position_id, is_human, status,
+			max_auto_approve_func_amount, min_confidence_threshold, created_at)
+			VALUES ('P-NEW-AP', 'ap-bot-new', 'New AP bot', 'AP_CLERK', 0, 'ACTIVE', '0', '0.8', 1790000000)`,
+		`UPDATE journal_entries SET status = 'PENDING_CHECKER', created_by_principal_key = 'ap-bot-new',
+			created_by_principal_id = 'P-NEW-AP' WHERE journal_id = '` + created.JournalID + `'`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	manager := mustDial(t, base+RolePath(positions.POSITIONS["FINANCE_MANAGER"]), bearerOf("finance-manager-01"))
+	queue, err := manager.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_pending_reviews", Arguments: map[string]any{}})
+	if err != nil || queue.IsError {
+		t.Fatalf("get_pending_reviews: %v %+v", err, queue)
+	}
+	if text := queue.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, created.JournalID) {
+		t.Fatalf("the new agent's voucher is missing from the review queue: %s", text)
+	}
+}

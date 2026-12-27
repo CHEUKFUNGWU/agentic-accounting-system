@@ -365,7 +365,7 @@ func get_voucher(ctx context.Context, d *Dependencies, args map[string]json.RawM
 	}
 	detail.Set("proposal", proposal)
 	preparerKey := snapString(snap, "created_by_principal_key")
-	preparer, hasPreparer := d.positionForPrincipal(preparerKey)
+	preparer, hasPreparer := d.positionForPrincipal(ctx, preparerKey)
 	preparedBy := any(nil)
 	reviewRequiredFrom := any(nil)
 	if hasPreparer {
@@ -462,7 +462,7 @@ func get_pending_reviews(ctx context.Context, d *Dependencies, args map[string]j
 		if status != "PENDING_CHECKER" && status != "AWAITING_CPA" {
 			continue
 		}
-		preparer, ok := d.positionForPrincipal(snapString(j, "created_by_principal_key"))
+		preparer, ok := d.positionForPrincipal(ctx, snapString(j, "created_by_principal_key"))
 		if !ok || !positions.MayReview(sess.Position, preparer) {
 			continue
 		}
@@ -602,8 +602,8 @@ func get_unreviewed_agent_entries(ctx context.Context, d *Dependencies, args map
 		if status != "POSTED" && status != "REVERSED" {
 			continue
 		}
-		preparer, hasPreparer := d.positionForPrincipal(snapString(j, "created_by_principal_key"))
-		reviewer, hasReviewer := d.positionForPrincipal(snapString(j, "approved_by_principal_key"))
+		preparer, hasPreparer := d.positionForPrincipal(ctx, snapString(j, "created_by_principal_key"))
+		reviewer, hasReviewer := d.positionForPrincipal(ctx, snapString(j, "approved_by_principal_key"))
 		if (hasPreparer && preparer.IsHuman) || (hasReviewer && reviewer.IsHuman) {
 			continue
 		}
