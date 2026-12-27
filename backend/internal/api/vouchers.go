@@ -949,8 +949,32 @@ func (s *Server) handleReverseVoucher(w http.ResponseWriter, r *http.Request) {
 // Attachments
 // ---------------------------------------------------------------------------
 
-func multipartFile(r *http.Request) (content []byte, filename, contentType string, ae *apiError) {
+// maxUploadBytes is the per-file limit for attachments and documents
+// (15 MiB). The request body is capped at the limit plus multipart overhead
+// before it is parsed, so an oversized upload is refused while it streams
+// instead of after it has been read in full (REQ-0035 review P2-25).
+const (
+	maxUploadBytes        = 15 * 1024 * 1024
+	maxUploadRequestBytes = maxUploadBytes + 1<<20
+)
+
+// limitUpload caps a multipart request's body.
+func limitUpload(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadRequestBytes)
+}
+
+// uploadTooLarge reports whether a parse or read failed on the body cap.
+func uploadTooLarge(err error) bool {
+	var tooBig *http.MaxBytesError
+	return errors.As(err, &tooBig)
+}
+
+func multipartFile(w http.ResponseWriter, r *http.Request, tooLarge string) (content []byte, filename, contentType string, ae *apiError) {
+	limitUpload(w, r)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		if uploadTooLarge(err) {
+			return nil, "", "", errDetail(http.StatusRequestEntityTooLarge, tooLarge)
+		}
 		return nil, "", "", errDetail(400, err.Error())
 	}
 	f, fh, err := r.FormFile("file")
@@ -958,7 +982,7 @@ func multipartFile(r *http.Request) (content []byte, filename, contentType strin
 		return nil, "", "", errValidation([]any{validationEntry([]any{"body", "file"}, "Field required", "missing", nil, nil)})
 	}
 	defer f.Close()
-	content, err = io.ReadAll(f)
+	content, err = io.ReadAll(io.LimitReader(f, maxUploadBytes+1))
 	if err != nil {
 		return nil, "", "", errDetail(400, err.Error())
 	}
@@ -966,11 +990,8 @@ func multipartFile(r *http.Request) (content []byte, filename, contentType strin
 }
 
 func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) {
-	content, filename, contentType, ae := multipartFile(r)
-	if ae != nil {
-		writeAPIError(w, ae)
-		return
-	}
+	// The voucher and its owner are checked before the body is parsed, so
+	// a stranger's upload is refused without reading it (review P2-25).
 	snap, ae := s.loadVoucher(r)
 	if ae != nil {
 		writeAPIError(w, ae)
@@ -986,11 +1007,16 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 		writeDetail(w, 400, "VOUCHER_IMMUTABLE: 已過賬憑證不可再附加單據，請以沖銷分錄更正後重開憑證。")
 		return
 	}
+	content, filename, contentType, ae := multipartFile(w, r, "FILE_TOO_LARGE: 單一附件上限 15 MB。")
+	if ae != nil {
+		writeAPIError(w, ae)
+		return
+	}
 	if len(content) == 0 {
 		writeDetail(w, 400, "EMPTY_FILE: 檔案是空的。")
 		return
 	}
-	if len(content) > 15*1024*1024 {
+	if len(content) > maxUploadBytes {
 		writeDetail(w, 413, "FILE_TOO_LARGE: 單一附件上限 15 MB。")
 		return
 	}

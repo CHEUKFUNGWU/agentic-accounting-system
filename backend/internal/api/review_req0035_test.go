@@ -1278,3 +1278,51 @@ func TestReviewP223ReviewingAgentsCannotApproveOverREST(t *testing.T) {
 		}
 	}
 }
+
+// REQ-0035 review P2-25: an upload is capped while it streams, and an
+// attachment to someone else's voucher is refused before its body is read.
+func TestReviewP225UploadsAreCappedAndOwnerChecked(t *testing.T) {
+	principals := []testPrincipal{
+		{PrincipalKey: "ap-clerk-01", PositionID: "AP_CLERK", DisplayName: "AP Clerk Bot (應付會計)", IsHuman: false},
+		{PrincipalKey: "ap-clerk-02", PositionID: "AP_CLERK", DisplayName: "Second AP Bot", IsHuman: false},
+	}
+	base, provision := findingServer(t, principals)
+	for _, p := range principals {
+		if err := provision(context.Background(), p.PrincipalKey, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owner := apitest.Token("ap-clerk-01")
+	resp, out := doJSON(t, http.MethodPost, base+"/api/v1/vouchers", owner, "", map[string]any{
+		"entity_code": "AU-OPC-01", "period": "2026-10", "accounting_date": "2026-10-18", "memo": "p225",
+		"lines": []any{
+			map[string]any{"account_code": "6100", "debit": "20.0000", "credit": "0.0000"},
+			map[string]any{"account_code": "1420", "debit": "0.0000", "credit": "20.0000"},
+		},
+	})
+	if resp.StatusCode != 200 {
+		t.Fatalf("create: %d %v", resp.StatusCode, out)
+	}
+	jid := out["voucher"].(map[string]any)["journal_id"].(string)
+
+	// A stranger's request is refused on ownership, whatever its body.
+	req, _ := http.NewRequest(http.MethodPost, base+"/api/v1/vouchers/"+jid+"/attachments", strings.NewReader("not multipart"))
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+	req.Header.Set("Authorization", "Bearer "+apitest.Token("ap-clerk-02"))
+	stranger, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stranger.Body.Close()
+	if stranger.StatusCode != 403 {
+		t.Fatalf("stranger's upload = %d, want 403 before the body is parsed", stranger.StatusCode)
+	}
+
+	big := strings.Repeat("x", maxUploadRequestBytes+1024)
+	if code, body := postMultipart(t, base+"/api/v1/vouchers/"+jid+"/attachments", owner, "big.txt", big, nil); code != 413 {
+		t.Fatalf("oversized attachment = %d %v, want 413", code, body)
+	}
+	if code, body := postMultipart(t, base+"/api/v1/documents", owner, "big.txt", big, map[string]string{"entity_code": "AU-OPC-01"}); code != 413 {
+		t.Fatalf("oversized document = %d %v, want 413", code, body)
+	}
+}
