@@ -377,8 +377,15 @@ func (s *Server) handlePendingJournals(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleClosePeriod(w http.ResponseWriter, r *http.Request) {
+	// Closing is a person's act with review authority (REQ-0035 review
+	// P3-13: the check read "reviewer or person" and dereferenced a nil
+	// principal).
 	p := principalFromContext(r.Context())
-	if p == nil || !(p.Position.CanReview || p.Position.IsHuman) {
+	if p == nil {
+		writeAPIError(w, unauthorized())
+		return
+	}
+	if !p.Row.IsHuman || !p.Position.CanReview {
 		writeDetail(w, http.StatusForbidden, "NOT_AUTHORIZED_TO_CLOSE: "+p.Row.PrincipalKey+" 不能執行結帳。")
 		return
 	}
