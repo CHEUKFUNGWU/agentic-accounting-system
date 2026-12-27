@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -268,15 +270,48 @@ func errValidation(detail any) *apiError {
 	return &apiError{status: 422, detail: detail}
 }
 
+// writeAPIError answers an error. A server error's detail is shown only
+// when it is a deliberate refusal (an UPPER_SNAKE code first); anything
+// else, such as a driver error with a file path, is logged and answered
+// with "Internal Server Error" (REQ-0035 review P3-11).
 func writeAPIError(w http.ResponseWriter, err error) {
 	if ae, ok := err.(*apiError); ok {
 		for k, v := range ae.headers {
 			w.Header().Set(k, v)
 		}
-		writeDetail(w, ae.status, ae.detail)
+		detail := ae.detail
+		if ae.status >= 500 {
+			detail = publicServerDetail(detail)
+		}
+		writeDetail(w, ae.status, detail)
 		return
 	}
-	writeDetail(w, http.StatusInternalServerError, err.Error())
+	writeDetail(w, http.StatusInternalServerError, publicServerDetail(err.Error()))
+}
+
+// publicServerDetail keeps a coded refusal and hides anything else.
+func publicServerDetail(detail any) any {
+	text, ok := detail.(string)
+	if ok && codedRefusal(text) {
+		return text
+	}
+	log.Printf("api: internal error: %v", detail)
+	return "Internal Server Error"
+}
+
+// codedRefusal reports whether text opens with an UPPER_SNAKE code and a
+// colon, the shape of the API's own refusals.
+func codedRefusal(text string) bool {
+	i := strings.Index(text, ":")
+	if i <= 0 {
+		return false
+	}
+	for _, r := range text[:i] {
+		if !(r == '_' || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+			return false
+		}
+	}
+	return true
 }
 
 func writeDetail(w http.ResponseWriter, status int, detail any) {
@@ -329,8 +364,14 @@ func setLoginCookie(w http.ResponseWriter, token string) {
 	w.Header().Add("Set-Cookie", strings.Join(parts, "; "))
 }
 
+// clearSessionCookie expires the cookie with the attributes it was set
+// with (REQ-0035 review P3-11), so the browser matches and drops it.
 func clearSessionCookie(w http.ResponseWriter) {
-	w.Header().Add("Set-Cookie", sessionCookie+"=; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/api/v1; SameSite=lax")
+	parts := []string{sessionCookie + "=", "expires=Thu, 01 Jan 1970 00:00:00 GMT", "HttpOnly", "Max-Age=0", "Path=/api/v1", "SameSite=strict"}
+	if secureCookies() {
+		parts = append(parts, "Secure")
+	}
+	w.Header().Add("Set-Cookie", strings.Join(parts, "; "))
 }
 
 func allowedOrigins() map[string]bool {
@@ -356,8 +397,11 @@ func (s *Server) checkOrigin(r *http.Request) error {
 	if allowedOrigins()[origin] {
 		return nil
 	}
+	// A same-host origin is trusted only for a loopback host: a DNS-rebound
+	// name points the browser at this server with a Host and an Origin that
+	// match each other but not this machine (REQ-0035 review P3-11).
 	host := r.Host
-	if host != "" && (origin == "http://"+host || origin == "https://"+host) {
+	if host != "" && loopbackHost(host) && (origin == "http://"+host || origin == "https://"+host) {
 		return nil
 	}
 	return errDetail(http.StatusForbidden, "ORIGIN_NOT_ALLOWED")
@@ -379,4 +423,19 @@ func (s *Server) dataDir() string {
 		return filepath.Dir(s.deps.DBPath)
 	}
 	return filepath.Dir(s.deps.EvidenceRoot)
+}
+
+// loopbackHost reports whether a Host header names this machine's loopback
+// interface (localhost or a loopback address, with or without a port).
+func loopbackHost(host string) bool {
+	name := host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		name = h
+	}
+	name = strings.Trim(name, "[]")
+	if strings.EqualFold(name, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(name)
+	return ip != nil && ip.IsLoopback()
 }
