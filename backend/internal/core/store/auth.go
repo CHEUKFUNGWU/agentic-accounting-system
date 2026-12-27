@@ -84,6 +84,26 @@ type ResolveExceptionCommand struct {
 	Audit *AuditRecord
 }
 
+// ExceptionProposal is an agent's proposed resolution of an OPEN exception
+// (REQ-0035 review P2-22, SRC-0033): only a person closes an exception, so
+// an agent's resolve records its note here for a person to confirm.
+type ExceptionProposal struct {
+	ExceptionID            string `json:"exception_id"`
+	ProposedByPrincipalKey string `json:"proposed_by_principal_key"`
+	ProposedByPosition     string `json:"proposed_by_position"`
+	Note                   string `json:"note"`
+	ProposedAt             string `json:"proposed_at"`
+}
+
+// ProposeExceptionResolutionCommand records one proposal. found is false
+// when the exception does not exist or is no longer OPEN.
+type ProposeExceptionResolutionCommand struct {
+	Proposal ExceptionProposal
+	At       string
+	// Audit is the tool call's audit row, written in the same transaction.
+	Audit *AuditRecord
+}
+
 // ---------------------------------------------------------------------------
 // Trial balance rows (trial_balance_accounts) — the legacy read the frozen
 // MCP surface serves

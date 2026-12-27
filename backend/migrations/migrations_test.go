@@ -35,8 +35,10 @@ const (
 	// assertAuthTables, assertOutboxTables). 0010 adds the unique voucher
 	// number index on journal_entries (REQ-0035 review P1-6), asserted by
 	// the store suite's VoucherNumberSurvivesReversal; 0011 the unique
-	// chain position index (review P2-15), asserted by ChainBlockIsUnique.
-	finalGoVersion = 11
+	// chain position index (review P2-15), asserted by ChainBlockIsUnique;
+	// 0012 the exception_proposals table (review P2-22), asserted by
+	// ExceptionProposalsWaitForAPerson.
+	finalGoVersion = 12
 )
 
 // newBehaviourTables are the migration-set tables with no fixture
@@ -51,6 +53,8 @@ var newBehaviourTables = map[string]bool{
 	"auth_throttles":    true, // 0008
 	"outbox_events":     true, // 0009 (BL-26)
 	"outbox_deliveries": true, // 0009 (BL-24)
+	// 0012 (REQ-0035 review P2-22): agents' proposed exception resolutions.
+	"exception_proposals": true,
 }
 
 func fixturePath(t *testing.T) string {
@@ -861,8 +865,8 @@ func TestAdoptExistingPythonLedger(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Up after stamping: %v", err)
 	}
-	if len(results) != 5 {
-		t.Errorf("adoption applied %d migrations on a stamped-at-%d database, want 5 (0007 command_receipts, 0008 auth tables, 0009 outbox tables, 0010 voucher number index, 0011 chain block index)", len(results), finalVersion)
+	if len(results) != 6 {
+		t.Errorf("adoption applied %d migrations on a stamped-at-%d database, want 6 (0007 command_receipts, 0008 auth tables, 0009 outbox tables, 0010 voucher number index, 0011 chain block index, 0012 exception proposals)", len(results), finalVersion)
 	}
 	version, err := p.GetDBVersion(ctx)
 	if err != nil {

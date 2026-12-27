@@ -150,6 +150,12 @@ type Store interface {
 	RaiseException(ctx context.Context, cmd RaiseExceptionCommand) (Exception, error)
 	ListExceptions(ctx context.Context, q ExceptionsQuery) ([]Exception, error)
 	ResolveException(ctx context.Context, cmd ResolveExceptionCommand) (Exception, bool, error)
+	// ProposeExceptionResolution records an agent's proposed resolution of
+	// an OPEN exception; found is false for a missing or closed exception
+	// (REQ-0035 review P2-22). ExceptionProposals lists an entity's
+	// proposals, every entity's for an empty code.
+	ProposeExceptionResolution(ctx context.Context, cmd ProposeExceptionResolutionCommand) (ExceptionProposal, bool, error)
+	ExceptionProposals(ctx context.Context, entityCode string) ([]ExceptionProposal, error)
 
 	// TrialBalance reads the legacy trial_balance_accounts rows the frozen
 	// MCP surface serves (list_accounts derives its account dicts from

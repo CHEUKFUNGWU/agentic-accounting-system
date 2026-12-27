@@ -1168,3 +1168,80 @@ func TestReviewP217CorruptReceiptsFailClosed(t *testing.T) {
 		t.Fatalf("command with corrupt receipts = %d %v, want 500 WORKSPACE_RECEIPTS_CORRUPT", code, body["detail"])
 	}
 }
+
+// REQ-0035 review P2-22 (SRC-0033): only a person closes an exception. The
+// queue lists an agent's proposal beside the OPEN exception; an agent
+// cannot close it over REST, and a person confirms the proposal.
+func TestReviewP222OnlyAPersonClosesAnException(t *testing.T) {
+	hooks := &apitest.Hooks{}
+	base, provision := newTestServer(t, apitest.Options{
+		FixedNow: time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC), DataDir: t.TempDir(), Case: "review-p222",
+		Principals: reviewPrincipals, Hooks: hooks,
+	})
+	for _, p := range reviewPrincipals {
+		pw := ""
+		if p.IsHuman {
+			pw = "pw"
+		}
+		if err := provision(context.Background(), p.PrincipalKey, pw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st := hooks.Store.(store.Store)
+	ctx := context.Background()
+	if _, err := st.RaiseException(ctx, store.RaiseExceptionCommand{Record: store.Exception{
+		ExceptionID: "EXC-P222", EntityCode: "AU-OPC-01", Subject: "unknown vendor",
+		RaisedByPrincipalKey: "finance-manager-01", RaisedByPosition: "FINANCE_MANAGER"}, At: "2026-10-20T09:00:00+00:00"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := st.ProposeExceptionResolution(ctx, store.ProposeExceptionResolutionCommand{Proposal: store.ExceptionProposal{
+		ExceptionID: "EXC-P222", ProposedByPrincipalKey: "finance-manager-01", ProposedByPosition: "FINANCE_MANAGER",
+		Note: "booked to 6100"}, At: "2026-10-20T10:00:00+00:00"}); err != nil || !ok {
+		t.Fatalf("propose: %v %v", ok, err)
+	}
+
+	resolveURL := base + "/api/v1/exceptions/EXC-P222/resolve"
+	if resp, _ := doJSON(t, http.MethodPost, resolveURL, apitest.Token("finance-manager-01"), "", map[string]any{"note": "closing it myself"}); resp.StatusCode != 403 {
+		t.Fatalf("agent resolve status = %d, want 403", resp.StatusCode)
+	}
+
+	cookie, csrf := humanSession(t, base, "cpa-griffin")
+	listReq, _ := http.NewRequest(http.MethodGet, base+"/api/v1/exceptions?entity_code=AU-OPC-01&status=OPEN", nil)
+	listReq.Header.Set("Cookie", cookie)
+	listResp, err := http.DefaultClient.Do(listReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list map[string]any
+	_ = json.NewDecoder(listResp.Body).Decode(&list)
+	listResp.Body.Close()
+	if listResp.StatusCode != 200 || !strings.Contains(fmt.Sprint(list), "booked to 6100") {
+		t.Fatalf("queue = %d %v, want the OPEN exception with its proposal", listResp.StatusCode, list)
+	}
+
+	req, _ := http.NewRequest(http.MethodPost, resolveURL, strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cookie", cookie)
+	req.Header.Set("X-CSRF-Token", csrf)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("person's resolve = %d %v", resp.StatusCode, body)
+	}
+	exc, _ := body["exception"].(map[string]any)
+	if exc["status"] != "RESOLVED" || exc["resolved_by_principal_key"] != "cpa-griffin" || exc["resolution_note"] != "booked to 6100" {
+		t.Fatalf("closed exception = %v, want RESOLVED by cpa-griffin with the proposal's note", exc)
+	}
+	again, _ := http.NewRequest(http.MethodPost, resolveURL, strings.NewReader(`{"note":"again"}`))
+	again.Header.Set("Content-Type", "application/json")
+	again.Header.Set("Cookie", cookie)
+	again.Header.Set("X-CSRF-Token", csrf)
+	if r2, err := http.DefaultClient.Do(again); err != nil || r2.StatusCode != 404 {
+		t.Fatalf("second resolve of a closed exception = %v %v, want 404", r2.StatusCode, err)
+	}
+}

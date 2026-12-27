@@ -53,6 +53,8 @@ func (s *Server) routes() {
 	r.Get("/api/v1/journals/pending", s.handlePendingJournals)
 	r.Post("/api/v1/journals/{journalID}/review", s.handleReviewJournal)
 
+	r.Get("/api/v1/exceptions", s.handleListExceptions)
+	r.Post("/api/v1/exceptions/{exceptionID}/resolve", s.handleResolveException)
 	r.Get("/api/v1/documents", s.handleListDocuments)
 	r.Post("/api/v1/documents", s.handleCreateDocument)
 	r.Post("/api/v1/documents/{documentID}/to-voucher", s.handleDocumentToVoucher)

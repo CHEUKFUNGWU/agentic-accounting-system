@@ -116,7 +116,7 @@ func (s *Store) ResolveException(ctx context.Context, cmd store.ResolveException
 	err = withWrite(ctx, s, func(tx *writeTx) error {
 		res, err := tx.exec(`UPDATE exceptions_log SET status = 'RESOLVED',
 			resolved_by_principal_key = ?, resolution_note = ?, resolved_at = ?
-			WHERE exception_id = ?`, cmd.ResolvedByPrincipalKey, cmd.Note, resolvedAt, cmd.ExceptionID)
+			WHERE exception_id = ? AND status = 'OPEN'`, cmd.ResolvedByPrincipalKey, cmd.Note, resolvedAt, cmd.ExceptionID)
 		if err != nil {
 			return fmt.Errorf("sqlite: exception resolve: %w", err)
 		}

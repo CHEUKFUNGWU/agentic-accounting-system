@@ -1486,3 +1486,59 @@ func testRaiseExceptionReceiptReplays(t *testing.T, newStore func(t *testing.T) 
 		t.Fatalf("exceptions = %+v, want only EXC-R1", all)
 	}
 }
+
+// testExceptionProposalsWaitForAPerson (REQ-0035 review P2-22): a proposal
+// leaves the exception OPEN, a later proposal replaces it, a closed or
+// unknown exception takes none, and a resolve closes only an OPEN one.
+func testExceptionProposalsWaitForAPerson(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, _ := open(t, newStore)
+	if _, err := st.RaiseException(ctx, store.RaiseExceptionCommand{Record: store.Exception{
+		ExceptionID: "EXC-P1", EntityCode: "E1", Subject: "unsure",
+		RaisedByPrincipalKey: "ap-clerk-01", RaisedByPosition: "AP_CLERK"}, At: "2026-10-15T09:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	propose := func(id, note string) bool {
+		_, ok, err := st.ProposeExceptionResolution(ctx, store.ProposeExceptionResolutionCommand{
+			Proposal: store.ExceptionProposal{ExceptionID: id, ProposedByPrincipalKey: "finance-manager-01",
+				ProposedByPosition: "FINANCE_MANAGER", Note: note}, At: "2026-10-15T10:00:00Z"})
+		if err != nil {
+			t.Fatalf("propose %s: %v", id, err)
+		}
+		return ok
+	}
+	if !propose("EXC-P1", "first") || !propose("EXC-P1", "second") {
+		t.Fatal("a proposal on an OPEN exception was refused")
+	}
+	if propose("EXC-NONE", "x") {
+		t.Fatal("a proposal on an unknown exception was recorded")
+	}
+	open, err := st.ListExceptions(ctx, store.ExceptionsQuery{EntityCode: "E1", Status: "OPEN"})
+	if err != nil || len(open) != 1 {
+		t.Fatalf("OPEN exceptions after proposals = %v %v, want 1", open, err)
+	}
+	props, err := st.ExceptionProposals(ctx, "E1")
+	if err != nil || len(props) != 1 || props[0].Note != "second" || props[0].ProposedAt == "" {
+		t.Fatalf("proposals = %+v %v, want the second one only", props, err)
+	}
+	if all, err := st.ExceptionProposals(ctx, ""); err != nil || len(all) != 1 {
+		t.Fatalf("all proposals = %+v %v", all, err)
+	}
+	resolve := func() bool {
+		_, ok, err := st.ResolveException(ctx, store.ResolveExceptionCommand{ExceptionID: "EXC-P1",
+			ResolvedByPrincipalKey: "cpa-griffin", Note: "second", At: "2026-10-15T11:00:00Z"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !resolve() {
+		t.Fatal("resolve of the OPEN exception failed")
+	}
+	if resolve() {
+		t.Fatal("a closed exception was resolved again")
+	}
+	if propose("EXC-P1", "late") {
+		t.Fatal("a proposal on a closed exception was recorded")
+	}
+}

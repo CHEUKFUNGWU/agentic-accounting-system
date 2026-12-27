@@ -664,8 +664,30 @@ func TestExceptionsFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	if by, _ := resolved.(*Obj).Get("resolved_by"); by != "finance-manager-01" {
-		t.Fatalf("resolved_by = %v", by)
+	// REQ-0035 review P2-22: the agent's resolve is a proposal; the
+	// exception stays OPEN for a person to close.
+	if by, _ := resolved.(*Obj).Get("proposed_by"); by != "finance-manager-01" {
+		t.Fatalf("proposed_by = %v", by)
+	}
+	if st, _ := resolved.(*Obj).Get("status"); st != "OPEN" {
+		t.Fatalf("status after an agent's resolve = %v, want OPEN", st)
+	}
+	open, err := d.Store.ListExceptions(context.Background(), store.ExceptionsQuery{Status: "OPEN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stillOpen := false
+	for _, e := range open {
+		if e.ExceptionID == "fixed-id-001" {
+			stillOpen = true
+		}
+	}
+	if !stillOpen {
+		t.Fatalf("an agent's resolve closed the exception")
+	}
+	proposals, err := d.Store.ExceptionProposals(context.Background(), DefaultEntity)
+	if err != nil || len(proposals) != 1 || proposals[0].Note != "已按 AUD 入帳" || proposals[0].ProposedByPosition != "FINANCE_MANAGER" {
+		t.Fatalf("proposals = %+v, %v", proposals, err)
 	}
 }
 

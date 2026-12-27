@@ -358,6 +358,23 @@ func (a auditingStore) ResolveException(ctx context.Context, cmd store.ResolveEx
 	return res, found, err
 }
 
+func (a auditingStore) ProposeExceptionResolution(ctx context.Context, cmd store.ProposeExceptionResolutionCommand) (store.ExceptionProposal, bool, error) {
+	call := pendingAudit(ctx)
+	if call == nil || cmd.Audit != nil {
+		return a.Store.ProposeExceptionResolution(ctx, cmd)
+	}
+	rec, err := call.forWrite(ctx, "")
+	if err != nil {
+		return store.ExceptionProposal{}, false, err
+	}
+	cmd.Audit = rec
+	res, found, err := a.Store.ProposeExceptionResolution(ctx, cmd)
+	if err == nil && found {
+		call.written = true
+	}
+	return res, found, err
+}
+
 // runToolSafe converts a panicking tool handler into a structured refusal:
 // go-sdk v1.7.0 has no recover of its own, and net/http's connection-level
 // recovery would otherwise surface after the audit defer with no trace of

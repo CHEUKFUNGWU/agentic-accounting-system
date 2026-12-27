@@ -124,7 +124,11 @@ func list_exceptions(ctx context.Context, d *Dependencies, args map[string]json.
 	return NewObj("count", len(rows), "exceptions", exceptionsView(rows)), nil
 }
 
-// resolve_exception ports _resolve_exception.
+// resolve_exception ports _resolve_exception, with one change (REQ-0035
+// review P2-22, SRC-0033): only a person closes an exception. An agent's
+// call records its note as a proposed resolution and the exception stays
+// OPEN until a person confirms it through the REST queue. The reference let
+// the finance manager agent close any exception, its own included.
 func resolve_exception(ctx context.Context, d *Dependencies, args map[string]json.RawMessage) (any, error) {
 	sess, err := CurrentSession(ctx)
 	if err != nil {
@@ -140,11 +144,14 @@ func resolve_exception(ctx context.Context, d *Dependencies, args map[string]jso
 	} else if !inScope {
 		return nil, toolerrf(CodeExceptionNotFound, "'%s'", exceptionID)
 	}
-	_, ok, err := d.Store.ResolveException(ctx, store.ResolveExceptionCommand{
-		ExceptionID:            exceptionID,
-		ResolvedByPrincipalKey: sess.PrincipalKey,
-		Note:                   note,
-		At:                     isoOf(d.now()),
+	_, ok, err := d.Store.ProposeExceptionResolution(ctx, store.ProposeExceptionResolutionCommand{
+		Proposal: store.ExceptionProposal{
+			ExceptionID:            exceptionID,
+			ProposedByPrincipalKey: sess.PrincipalKey,
+			ProposedByPosition:     sess.Position.PositionID,
+			Note:                   note,
+		},
+		At: isoOf(d.now()),
 	})
 	if err != nil {
 		return nil, err
@@ -154,8 +161,9 @@ func resolve_exception(ctx context.Context, d *Dependencies, args map[string]jso
 	}
 	return NewObj(
 		"exception_id", exceptionID,
-		"status", "RESOLVED",
-		"resolved_by", sess.PrincipalKey,
+		"status", "OPEN",
+		"proposed_by", sess.PrincipalKey,
+		"message", "已提出處理建議；例外仍為未結，需由人確認結案。",
 	), nil
 }
 

@@ -18,8 +18,8 @@ One shared history per dialect, in goose's dialect-directory convention:
 
 ```
 migrations/
-  sqlite3/   0001..0011, dialected for modernc.org/sqlite
-  postgres/  0001..0011, dialected for pgx/v5 (SERIAL, TIMESTAMP WITH TIME ZONE)
+  sqlite3/   0001..0012, dialected for modernc.org/sqlite
+  postgres/  0001..0012, dialected for pgx/v5 (SERIAL, TIMESTAMP WITH TIME ZONE)
   embed.go   //go:embed sqlite3 postgres + SQLiteFS()/PostgresFS() root helpers
 ```
 
@@ -46,6 +46,7 @@ provider, err := goose.NewProvider(goose.DialectSQLite3, db, sqlFS)
 | 0009 | `outbox` | **NEW behaviour** (BL-26 durable transactional outbox; BL-24 failed deliveries): `outbox_events` and `outbox_deliveries`. No Python schema holds them — the reference kept its events in an in-memory list — so they sit outside the 0001..0006 fixture-equality surface next to 0007/0008 and are asserted separately (`assertOutboxTables`). Events are enlisted by the store adapter INSIDE the command transaction; `event_id` is the PRIMARY KEY, a `seq` counter gives "newest first" a defined order, `payload_json` keeps the payload text verbatim, `status` is CHECK-constrained to PENDING/DISPATCHED/FAILED, and `UNIQUE (event_id, subscription_id)` carries the deliveries' insert-if-absent contract. See reconciliation note 6. |
 | 0010 | `voucher_no_unique` | **NEW behaviour** (REQ-0035 review P1-6, SRC-0033): a partial UNIQUE index on `journal_entries (entity_code, voucher_no)` for numbers in the period format `JV-<period>-NNNN`. Numbers issued earlier in the year-only format recur every month and stay as posted, so the index skips them. Excluded from the fixture comparison like the new tables (`newBehaviourIndexes`). |
 | 0011 | `chain_block_unique` | **NEW behaviour** (REQ-0035 review P2-15): a partial UNIQUE index on `journal_entries (entity_code, block_index)` for sealed entries (`entry_hash IS NOT NULL`), so a chain position cannot be taken twice. Excluded from the fixture comparison (`newBehaviourIndexes`). |
+| 0012 | `exception_proposals` | **NEW behaviour** (REQ-0035 review P2-22, SRC-0033): the `exception_proposals` table, one row per exception, holding an agent's proposed resolution until a person closes the exception. Excluded from the fixture comparison (`newBehaviourTables`). |
 
 ### Reconciliation decisions
 

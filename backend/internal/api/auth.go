@@ -181,6 +181,14 @@ func (s *Server) enforceAccess(p *Principal, r *http.Request) *apiError {
 		}
 		return nil
 	}
+	// Closing an exception is a person's act (REQ-0035 review P2-22); the
+	// handler refuses agents with HUMAN_REQUIRED.
+	if strings.HasPrefix(path, "/api/v1/exceptions/") && strings.HasSuffix(path, "/resolve") {
+		if !p.Row.IsHuman {
+			return errDetail(http.StatusForbidden, "HUMAN_REQUIRED: Only a person closes an exception; agents propose a resolution.")
+		}
+		return nil
+	}
 	if strings.HasSuffix(path, "/lock") || strings.HasSuffix(path, "/close") {
 		return errDetail(http.StatusForbidden, "MFA_REQUIRED: Signing and closing require the upcoming MFA enrollment flow.")
 	}
