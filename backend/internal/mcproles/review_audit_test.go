@@ -342,3 +342,30 @@ func TestReviewP220NewAgentsVouchersReachTheReviewQueue(t *testing.T) {
 		t.Fatalf("the new agent's voucher is missing from the review queue: %s", text)
 	}
 }
+
+// REQ-0035 review P2-21: arguments are checked against the served schema.
+// A wrong type no longer turns into the default, and a missing required
+// argument is refused before the tool runs.
+func TestReviewP221ArgumentsMeetTheSchema(t *testing.T) {
+	base, _, _ := auditHarness(t)
+	client := mustDial(t, base+RolePath(positions.POSITIONS["AP_CLERK"]), bearerOf("ap-clerk-01"))
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"list_accounts", map[string]any{"entity_code": 123}, "entity_code: must be string"},
+		{"create_voucher", map[string]any{"memo": "x", "basis": "TEMPLATE", "lines": []any{}}, "accounting_date: required"},
+		{"create_voucher", map[string]any{"accounting_date": "2026-10-12", "memo": "x", "basis": "TEMPLATE", "lines": "6100"}, "lines: must be array"},
+		{"raise_exception", map[string]any{"subject": nil}, "subject: required"},
+	} {
+		res, err := client.CallTool(context.Background(), &mcp.CallToolParams{Name: tc.tool, Arguments: tc.args})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.tool, err)
+		}
+		text := res.Content[0].(*mcp.TextContent).Text
+		if !res.IsError || !strings.Contains(text, "INVALID_ARGUMENTS") || !strings.Contains(text, tc.want) {
+			t.Errorf("%s %v = %q, want INVALID_ARGUMENTS naming %q", tc.tool, tc.args, text, tc.want)
+		}
+	}
+}

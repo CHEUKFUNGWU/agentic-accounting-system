@@ -5,6 +5,10 @@ package mcpserver
 // FastMCP list_tools() per position (name, description, inputSchema);
 // the input schemas are the versioned contract of ADR-0001 D1 and must
 // not drift. Edit the reference and re-capture, never hand-tweak.
+// After the P6 cutover no reference is left to re-capture from; the one
+// change since is the optional idempotency_key on create_voucher,
+// reverse_voucher and raise_exception (REQ-0035 review P2-19), re-baselined
+// in the surfaces_*.json recordings and listed in the review record.
 // Registration order per position follows mcp_roles.build_role_server.
 
 // toolSpec is one tool's frozen metadata.

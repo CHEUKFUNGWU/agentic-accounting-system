@@ -174,6 +174,11 @@ func runCall(ctx context.Context, name string, fn mcpserver.ToolFunc, toolDeps *
 	if err != nil {
 		return errorResult(name, err)
 	}
+	// Arguments are checked against the served schema before the tool runs
+	// (REQ-0035 review P2-21).
+	if err := mcpserver.ValidateArgs(name, args); err != nil {
+		return errorResult(name, err)
+	}
 	result, err := runToolSafe(ctx, name, fn, toolDeps, args)
 	if err != nil {
 		return errorResult(name, err)
