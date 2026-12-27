@@ -13,7 +13,30 @@ import (
 // database exactly as backend/migrations/README.md documents (shape
 // detection + version stamping; see the sqlite adapter's Migrate for the
 // documented stamp-vs-UpTo deviation, same end state).
+// migrateLockID is the advisory lock that serializes Migrate across
+// processes (REQ-0035 review P3-4). It differs from goose's own default lock
+// ID, which Migrate does not take.
+const migrateLockID = int64(0x4141535f4d494752) // "AAS_MIGR"
+
 func (s *Store) Migrate(ctx context.Context) error {
+	// Two processes opening one database migrate one at a time: the shape
+	// probe, the adoption stamp and goose's Up all run under one session
+	// advisory lock held on a dedicated connection.
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("pgx: migrate conn: %w", err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock($1)`, migrateLockID); err != nil {
+		return fmt.Errorf("pgx: migrate lock: %w", err)
+	}
+	defer func() {
+		_, _ = conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock($1)`, migrateLockID)
+	}()
+	return s.migrateLocked(ctx)
+}
+
+func (s *Store) migrateLocked(ctx context.Context) error {
 	pgFS, err := migrations.PostgresFS()
 	if err != nil {
 		return fmt.Errorf("pgx: migration FS: %w", err)
@@ -134,11 +157,22 @@ func (s *Store) stamp(ctx context.Context, version int) error {
 		values = append(values, fmt.Sprintf("(%d, true)", v))
 	}
 	insert := `INSERT INTO goose_db_version (version_id, is_applied) VALUES ` + strings.Join(values, ", ")
-	if _, err := s.db.ExecContext(ctx, create); err != nil {
+	// The version table and its rows are one transaction (REQ-0035 review
+	// P3-4): a failure between them can no longer leave an empty version
+	// table that wedges every later open.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("pgx: stamp begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, create); err != nil {
 		return fmt.Errorf("pgx: stamp version table: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx, insert); err != nil {
+	if _, err := tx.ExecContext(ctx, insert); err != nil {
 		return fmt.Errorf("pgx: stamp versions: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("pgx: stamp commit: %w", err)
 	}
 	return nil
 }
