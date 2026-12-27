@@ -1,7 +1,9 @@
 package posting
 
 import (
+	"encoding/json"
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/domain/voucher"
+	"strings"
 )
 
 // This file ports the persisted-state transition guards of
@@ -54,7 +56,23 @@ func PlanSave(current, submitted voucher.Snapshot) (SavePlan, error) {
 			return SavePlan{}, refusal(KindVoucherRevisionConflict,
 				"Voucher no longer exists.")
 		}
-		return SavePlan{Insert: true, Status: docStatus(submitted)}, nil
+		// A new row enters the workflow, never past it (REQ-0035 review
+		// P3-1): only the pre-posting states, and no seal fields, so no
+		// caller can insert a POSTED or hashed entry around the posting
+		// engine.
+		status := docStatus(submitted)
+		switch status {
+		case voucher.StatusDraft, voucher.StatusPendingChecker, voucher.StatusAwaitingCPA:
+		default:
+			return SavePlan{}, refusal(KindVoucherStateConflict,
+				"A new voucher starts as DRAFT, PENDING_CHECKER or AWAITING_CPA; use the posting engine to finalize.")
+		}
+		for _, key := range sealFields {
+			if !jsonZero(submitted[key]) {
+				return SavePlan{}, refusal(KindVoucherImmutable, "Only posting may seal a voucher.")
+			}
+		}
+		return SavePlan{Insert: true, Status: status}, nil
 	}
 	currentRevision := docRevision(current)
 	submittedRevision := docRevision(submitted)
@@ -114,4 +132,10 @@ func MarkOriginalReversed(original voucher.Voucher) (voucher.Voucher, error) {
 	reversed.Status = voucher.StatusReversed
 	reversed.Revision = original.Revision + 1
 	return reversed, nil
+}
+
+// jsonZero reports whether a raw value is absent in meaning: null, "", 0.
+func jsonZero(raw json.RawMessage) bool {
+	t := strings.TrimSpace(string(raw))
+	return t == "" || t == "null" || t == `""` || t == "0"
 }

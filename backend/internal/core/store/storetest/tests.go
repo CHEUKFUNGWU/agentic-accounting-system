@@ -1570,3 +1570,25 @@ func testPostNeedsAnOpenedPeriod(t *testing.T, newStore func(t *testing.T) store
 		}
 	}
 }
+
+// testInsertStartsBeforePosting (REQ-0035 review P3-1): a new row cannot be
+// inserted POSTED, or carrying a seal, around the posting engine.
+func testInsertStartsBeforePosting(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, hooks := open(t, newStore)
+	mustSeed(t, hooks, "E1")
+	posted := draftSnapshot("JV-INS-POSTED", "E1", "2026-10-15", "AUD", "10.0000")
+	posted["status"] = rawOf("POSTED")
+	if _, err := st.SaveJournal(ctx, store.SaveJournalCommand{Entry: posted, At: SuiteAt}); err == nil {
+		t.Fatal("a POSTED row was inserted through SaveJournal")
+	}
+	sealed := draftSnapshot("JV-INS-SEALED", "E1", "2026-10-15", "AUD", "10.0000")
+	sealed["entry_hash"] = rawOf("deadbeef")
+	if _, err := st.SaveJournal(ctx, store.SaveJournalCommand{Entry: sealed, At: SuiteAt}); err == nil {
+		t.Fatal("a row carrying an entry hash was inserted through SaveJournal")
+	}
+	ok := draftSnapshot("JV-INS-OK", "E1", "2026-10-15", "AUD", "10.0000")
+	if _, err := st.SaveJournal(ctx, store.SaveJournalCommand{Entry: ok, At: SuiteAt}); err != nil {
+		t.Fatalf("a pending row was refused: %v", err)
+	}
+}
