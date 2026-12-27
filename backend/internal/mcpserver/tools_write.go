@@ -686,6 +686,9 @@ func reverse_voucher(ctx context.Context, d *Dependencies, args map[string]json.
 		"ai_reasoning_summary":     rawOf(""),
 	}
 	response := NewObj(
+		// The new draft's ID, so the agent can attach, submit or follow it
+		// (REQ-0035 review P3-8).
+		"journal_id", draftID,
 		// BL-36 divergence: the draft carries no number until posting.
 		"voucher_no", nil,
 		"reverses", snapOptString(snap, "voucher_no"),

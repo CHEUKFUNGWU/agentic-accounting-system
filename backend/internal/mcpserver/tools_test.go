@@ -437,6 +437,10 @@ func TestReverseVoucherRules(t *testing.T) {
 	if mirrorID == "" {
 		t.Fatal("no reversal draft linked to jv-posted")
 	}
+	// REQ-0035 review P3-8: the answer names the new draft.
+	if got, _ := res.(*Obj).Get("journal_id"); got != mirrorID {
+		t.Fatalf("reverse result journal_id = %v, want the new draft %s", got, mirrorID)
+	}
 	snap, err := d.Store.Journal(context.Background(), mirrorID)
 	if err != nil {
 		t.Fatalf("mirror draft missing: %v", err)
