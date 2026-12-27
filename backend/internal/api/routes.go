@@ -25,6 +25,7 @@ func (s *Server) routes() {
 	r.Get("/api/v1/entities/{entityCode}/tax-codes", s.handleTaxCodes)
 	r.Get("/api/v1/entities/{entityCode}/counterparties", s.handleCounterparties)
 	r.Get("/api/v1/entities/{entityCode}/periods", s.handlePeriods)
+	r.Post("/api/v1/entities/{entityCode}/periods", s.handleOpenPeriod)
 	r.Post("/api/v1/entities/{entityCode}/periods/{period}/close", s.handleClosePeriod)
 	r.Get("/api/v1/entities/{entityCode}/trial-balance-proof", s.handleTrialBalanceProof)
 

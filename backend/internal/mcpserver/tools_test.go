@@ -65,6 +65,10 @@ func newToolDeps(t *testing.T) (*Dependencies, string) {
 		currency, accounting_standard, tax_id, reporting_status, created_at)
 		VALUES ('AU-OPC-01', 'Fixture Entity', 'OPC_LIMITED', 'AU', 'AUD', 'AASB_TIER2',
 		'51824753556', 'READY', '2026-10-01 00:00:00')`)
+	// Posting needs a stored period (REQ-0035 review P2-4).
+	seed(`INSERT INTO fiscal_periods (period_id, entity_code, period_code, fiscal_year, period_number,
+		start_date, end_date, status, created_at) VALUES ('AU-OPC-01:2026-10', 'AU-OPC-01', '2026-10',
+		2026, 10, '2026-10-01', '2026-10-31', 'OPEN', '2026-10-01 00:00:00')`)
 	chart := []struct{ code, name, typ, fs, balance string }{
 		{"1110", "Cash", "ASSET", "CASH", "DEBIT"},
 		{"1210", "Receivables", "ASSET", "AR", "DEBIT"},

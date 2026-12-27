@@ -182,6 +182,13 @@ func (s *Server) enforceAccess(p *Principal, r *http.Request) *apiError {
 		}
 		return nil
 	}
+	// Opening a fiscal period is a person's act (REQ-0035 review P2-4).
+	if r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/entities/") && strings.HasSuffix(path, "/periods") {
+		if !p.Row.IsHuman {
+			return errDetail(http.StatusForbidden, "HUMAN_REQUIRED: Only a person opens a fiscal period.")
+		}
+		return nil
+	}
 	// Closing an exception is a person's act (REQ-0035 review P2-22); the
 	// handler refuses agents with HUMAN_REQUIRED.
 	if strings.HasPrefix(path, "/api/v1/exceptions/") && strings.HasSuffix(path, "/resolve") {

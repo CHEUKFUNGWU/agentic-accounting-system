@@ -88,6 +88,7 @@ func RunSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 	t.Run("RaiseExceptionReceiptReplays", func(t *testing.T) { testRaiseExceptionReceiptReplays(t, newStore) })
 	t.Run("ExceptionProposalsWaitForAPerson", func(t *testing.T) { testExceptionProposalsWaitForAPerson(t, newStore) })
 	t.Run("ResetPasswordIsOneTransaction", func(t *testing.T) { testResetPasswordIsOneTransaction(t, newStore) })
+	t.Run("PostNeedsAnOpenedPeriod", func(t *testing.T) { testPostNeedsAnOpenedPeriod(t, newStore) })
 	t.Run("ChainBlockIsUnique", func(t *testing.T) { testChainBlockIsUnique(t, newStore) })
 	t.Run("AuthLookups", func(t *testing.T) { testAuthLookups(t, newStore) })
 	t.Run("BackupRestoreRoundTrip", func(t *testing.T) { testBackupRestore(t, newStore) })
@@ -138,6 +139,15 @@ func mustSeed(t *testing.T, hooks SuiteHooks, entity string) {
 	t.Helper()
 	if err := hooks.SeedEntity(context.Background(), entity); err != nil {
 		t.Fatalf("SeedEntity(%s): %v", entity, err)
+	}
+	// Posting needs a stored period (REQ-0035 review P2-4): the suite's
+	// entries fall in October and November 2026.
+	if st, ok := hooks.(store.Store); ok {
+		for _, p := range []string{"2026-10", "2026-11"} {
+			if _, err := st.EnsurePeriod(context.Background(), entity, p, SuiteAt); err != nil {
+				t.Fatalf("EnsurePeriod(%s, %s): %v", entity, p, err)
+			}
+		}
 	}
 }
 

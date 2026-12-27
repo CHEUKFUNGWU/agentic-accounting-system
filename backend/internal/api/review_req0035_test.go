@@ -1326,3 +1326,35 @@ func TestReviewP225UploadsAreCappedAndOwnerChecked(t *testing.T) {
 		t.Fatalf("oversized document = %d %v, want 413", code, body)
 	}
 }
+
+// REQ-0035 review P2-4: periods are opened by a person; an agent cannot.
+func TestReviewP24APersonOpensAPeriod(t *testing.T) {
+	base := reviewServer(t)
+	url := base + "/api/v1/entities/AU-OPC-01/periods"
+	if resp, _ := doJSON(t, http.MethodPost, url, apitest.Token("finance-manager-01"), "", map[string]any{"period_code": "2027-01"}); resp.StatusCode != 403 {
+		t.Fatalf("agent opening a period = %d, want 403", resp.StatusCode)
+	}
+	cookie, csrf := humanSession(t, base, "cpa-griffin")
+	open := func(code string) (int, map[string]any) {
+		req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(`{"period_code":"`+code+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Cookie", cookie)
+		req.Header.Set("X-CSRF-Token", csrf)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	code, out := open("2027-01")
+	period, _ := out["period"].(map[string]any)
+	if code != 200 || period["status"] != "OPEN" || period["period_code"] != "2027-01" {
+		t.Fatalf("person opening 2027-01 = %d %v", code, out)
+	}
+	if code, _ := open("2027-13"); code != 400 {
+		t.Fatalf("opening an invalid period = %d, want 400", code)
+	}
+}

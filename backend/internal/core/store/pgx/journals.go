@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -485,6 +486,10 @@ func (s *Store) PostVoucher(ctx context.Context, cmd store.PostVoucherCommand) (
 		if err != nil {
 			return err
 		}
+		byPerson, err := preparedByPersonTx(tx, curSnap)
+		if err != nil {
+			return err
+		}
 		var original *posting.Journal
 		var originalRows []voucher.LedgerLine
 		effective := map[string]bool{}
@@ -515,6 +520,7 @@ func (s *Store) PostVoucher(ctx context.Context, cmd store.PostVoucherCommand) (
 			OriginalRows:        originalRows,
 			EffectiveReversalOf: effective,
 			Chain:               chain,
+			PreparedByPerson:    byPerson,
 			Approver:            cmd.Approver,
 			PostedAt:            cmd.PostedAt,
 		})
@@ -993,4 +999,26 @@ func putReceiptTx(tx *writeTx, r *store.SaveReceipt, at string) ([]byte, bool, e
 		return nil, false, fmt.Errorf("pgx: receipt read: %w", err)
 	}
 	return []byte(stored), true, nil
+}
+
+// preparedByPersonTx reports whether the voucher's creator is a person, from
+// the principals row (REQ-0035 review P2-4). A creator with no row counts as
+// not a person.
+func preparedByPersonTx(tx *writeTx, snap voucher.Snapshot) (bool, error) {
+	var key string
+	if raw, ok := snap["created_by_principal_key"]; ok {
+		_ = json.Unmarshal(raw, &key)
+	}
+	if key == "" {
+		return false, nil
+	}
+	var human bool
+	err := tx.queryRow(`SELECT is_human FROM principals WHERE principal_key = ?`, key).Scan(&human)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("pgx: preparer lookup: %w", err)
+	}
+	return human, nil
 }

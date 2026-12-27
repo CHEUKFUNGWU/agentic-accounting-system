@@ -309,7 +309,8 @@ func testPostVoucherRefusals(t *testing.T, newStore func(t *testing.T) store.Sto
 		t.Fatalf("save locked: %v", err)
 	}
 	if _, err := st.PostVoucher(ctx, store.PostVoucherCommand{JournalID: "JV-LOCK",
-		Submitted: mustReload(t, st, "JV-LOCK"), Approver: approver, PostedAt: SuiteAt}); store.KindOf(err) != "PERIOD_LOCKED" {
+		Submitted: mustReload(t, st, "JV-LOCK"), Approver: approver, PostedAt: SuiteAt}); store.KindOf(err) != "PERIOD_LOCKED" ||
+		!strings.Contains(err.Error(), "LOCKED。") {
 		t.Fatalf("locked period kind = %q (%v), want PERIOD_LOCKED", store.KindOf(err), err)
 	}
 
@@ -1540,5 +1541,32 @@ func testExceptionProposalsWaitForAPerson(t *testing.T, newStore func(t *testing
 	}
 	if propose("EXC-P1", "late") {
 		t.Fatal("a proposal on a closed exception was recorded")
+	}
+}
+
+// testPostNeedsAnOpenedPeriod (REQ-0035 review P2-4): a voucher dated in a
+// month nobody opened is refused at posting, and the store opens no period
+// on its own.
+func testPostNeedsAnOpenedPeriod(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, hooks := open(t, newStore)
+	mustSeed(t, hooks, "E1")
+	draft := draftSnapshot("JV-2099", "E1", "2099-01-15", "AUD", "30.0000")
+	if _, err := st.SaveJournal(ctx, store.SaveJournalCommand{Entry: draft, At: SuiteAt}); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	_, err := st.PostVoucher(ctx, store.PostVoucherCommand{JournalID: "JV-2099",
+		Submitted: mustReload(t, st, "JV-2099"), Approver: approver, PostedAt: SuiteAt})
+	if err == nil || !strings.Contains(err.Error(), "PERIOD_NOT_OPENED") {
+		t.Fatalf("post into 2099 = %v, want PERIOD_NOT_OPENED", err)
+	}
+	periods, err := st.Periods(ctx, "E1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range periods {
+		if p.PeriodCode == "2099-01" {
+			t.Fatal("a refused posting opened its period")
+		}
 	}
 }

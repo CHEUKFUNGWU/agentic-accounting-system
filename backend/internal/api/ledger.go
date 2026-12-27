@@ -470,3 +470,36 @@ func pyISO(t time.Time) string {
 	}
 	return base + "+00:00"
 }
+
+// handleOpenPeriod opens a fiscal period (REQ-0035 review P2-4, SRC-0033).
+// Posting needs a stored period now, so a person opens each month before
+// entries post into it. Opening an existing period changes nothing and
+// returns it as stored.
+func (s *Server) handleOpenPeriod(w http.ResponseWriter, r *http.Request) {
+	p := principalFromContext(r.Context())
+	if p == nil || !p.Row.IsHuman {
+		writeAPIError(w, errDetail(http.StatusForbidden, "HUMAN_REQUIRED: Only a person opens a fiscal period."))
+		return
+	}
+	body, _, ae := decodeJSONObject(w, r)
+	if ae != nil {
+		writeAPIError(w, ae)
+		return
+	}
+	code, _ := body["period_code"].(string)
+	entity := chi.URLParam(r, "entityCode")
+	if _, err := s.deps.Store.Entity(r.Context(), entity); err != nil {
+		entityReadFailed(w, err, entity)
+		return
+	}
+	period, err := s.deps.Store.EnsurePeriod(r.Context(), entity, strings.TrimSpace(code), pyISO(s.deps.now()))
+	if err != nil {
+		if store.KindOf(err) == "INVALID_PERIOD" {
+			writeDetail(w, 400, "INVALID_PERIOD: '"+code+"'")
+			return
+		}
+		internalServerError(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "SUCCESS", "period": ledger.ViewOf(period)})
+}

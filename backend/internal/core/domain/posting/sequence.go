@@ -54,6 +54,11 @@ type Input struct {
 	// hash), the allocator's input.
 	Chain []ChainEntry
 
+	// PreparedByPerson is true when the voucher's creator is a person (the
+	// store reads the principals row). A soft-closed period takes only a
+	// person's adjusting entries (REQ-0035 review P2-4).
+	PreparedByPerson bool
+
 	// Approver and PostedAt arrive as arguments: posting has no clock and no
 	// identity of its own.
 	Approver Approver
@@ -159,16 +164,18 @@ func Plan(in Input) (PostingPlan, error) {
 	if err := checkChart(in.Chart, in.Current.Lines); err != nil {
 		return PostingPlan{}, err
 	}
-	// 8. The period must be writable, with every overlapping lock refusing
-	// (BL-04's overlap rule).
-	date := in.Current.AccountingDate
-	if _, err := ledger.AssertWritable(in.Current.EntityCode, periodCode, &date, in.Periods); err != nil {
-		return PostingPlan{}, err
-	}
+	// 8. The period must exist and be writable, with every overlapping lock
+	// refusing (BL-04's overlap rule), and a soft-closed period takes only a
+	// person's adjusting entries (REQ-0035 review P2-4).
 	// 9. The entry layer defaults to OPERATIONAL on the written rows.
 	entryLayer := in.Current.EntryLayer
 	if entryLayer == "" {
 		entryLayer = "OPERATIONAL"
+	}
+	date := in.Current.AccountingDate
+	adjustmentByPerson := in.PreparedByPerson && ledger.IsAdjustingLayer(entryLayer)
+	if _, err := ledger.AssertPostable(in.Current.EntityCode, periodCode, date, in.Periods, adjustmentByPerson); err != nil {
+		return PostingPlan{}, err
 	}
 	// 10. The ledger rows the transaction writes (write_lines_for_entry's
 	// content; the write itself is store work).
