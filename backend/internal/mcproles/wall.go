@@ -102,7 +102,9 @@ func RolePath(position positions.Position) string {
 func MountedPositions() []positions.Position {
 	var out []positions.Position
 	for _, id := range positions.PositionIDs {
-		if id == "ADMIN" {
+		// Positions that only a person may hold get no MCP endpoint: people
+		// never sign in through an API credential (REQ-0035 review P2-18).
+		if id == "ADMIN" || positions.POSITIONS[id].IsHuman {
 			continue
 		}
 		out = append(out, positions.POSITIONS[id])

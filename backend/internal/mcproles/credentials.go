@@ -133,6 +133,12 @@ func ResolveToken(ctx context.Context, st store.Store, token string, now time.Ti
 	if !ok {
 		return mcpserver.Session{}, denyUnauthorized()
 	}
+	// A position that only a person may hold (ADMIN, FOUNDER_DIRECTOR,
+	// CPA_ADVISOR) never resolves through an API credential, even when an
+	// agent row was given it outside the CLI's check (REQ-0035 review P2-18).
+	if position.IsHuman {
+		return mcpserver.Session{}, denyUnauthorized()
+	}
 	// principal_from replaces the catalog's is_human with the row's value;
 	// past the refusal above the row's flag is false for agents.
 	position.IsHuman = principal.IsHuman

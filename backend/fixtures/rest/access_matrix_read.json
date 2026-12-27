@@ -973,8 +973,8 @@
    "name": "auditor mcp surfaces",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "surfaces": [
@@ -1182,54 +1182,6 @@
        "whoami"
       ],
       "url": "/mcp/finance-manager/"
-     },
-     {
-      "account_scope": [],
-      "can_prepare": false,
-      "can_review": true,
-      "position": "CPA_ADVISOR",
-      "principal_key": "cpa-griffin",
-      "title": "外部會計師（帳務督導）",
-      "title_en": "External CPA (bookkeeping oversight)",
-      "tool_count": 12,
-      "tools": [
-       "get_account_ledger",
-       "get_agent_activity",
-       "get_pending_reviews",
-       "get_reporting_pack",
-       "get_unreviewed_agent_entries",
-       "get_voucher",
-       "list_accounts",
-       "list_exceptions",
-       "list_vouchers",
-       "raise_exception",
-       "resolve_exception",
-       "whoami"
-      ],
-      "url": "/mcp/cpa-advisor/"
-     },
-     {
-      "account_scope": [],
-      "can_prepare": false,
-      "can_review": false,
-      "position": "FOUNDER_DIRECTOR",
-      "principal_key": "founder-director-01",
-      "title": "創辦人／董事（人）",
-      "title_en": "Founder / Director (human)",
-      "tool_count": 10,
-      "tools": [
-       "get_account_ledger",
-       "get_agent_activity",
-       "get_reporting_pack",
-       "get_unreviewed_agent_entries",
-       "get_voucher",
-       "list_accounts",
-       "list_exceptions",
-       "list_vouchers",
-       "resolve_exception",
-       "whoami"
-      ],
-      "url": "/mcp/founder-director/"
      },
      {
       "account_scope": [],

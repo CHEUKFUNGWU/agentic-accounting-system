@@ -197,3 +197,20 @@ func TestReviewP18WriteCommitsWithItsAuditRow(t *testing.T) {
 		t.Fatalf("OK create_voucher audit rows = %d, want 1: %+v", found, rows)
 	}
 }
+
+// REQ-0035 review P2-18: an agent row that was given a human-only position
+// (outside the CLI's check) never resolves through its API credential.
+func TestReviewP218HumanOnlyPositionNeverResolves(t *testing.T) {
+	_, deps, path := auditHarness(t)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE principals SET position_id = 'CPA_ADVISOR' WHERE principal_key = 'ap-clerk-01'`); err != nil {
+		t.Fatal(err)
+	}
+	if session, err := ResolveToken(context.Background(), deps.Store, bearerOf("ap-clerk-01"), harnessNow()); err == nil {
+		t.Fatalf("an agent holding CPA_ADVISOR resolved: %+v", session.Position.PositionID)
+	}
+}
