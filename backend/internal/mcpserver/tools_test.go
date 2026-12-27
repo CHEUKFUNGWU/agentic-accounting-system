@@ -881,3 +881,46 @@ func TestReviewP113ToolsStayInTheDefaultEntity(t *testing.T) {
 		t.Errorf("resolve_exception on another entity = %v, want %s", err, CodeExceptionNotFound)
 	}
 }
+
+// REQ-0035 review P3-9: an empty voucher is visible only to its creator,
+// and the account ledger fills a blank line memo with the voucher's memo
+// only for a voucher the caller may open.
+func TestReviewP39ReadsFailClosed(t *testing.T) {
+	empty := voucher.Snapshot{"lines": rawOf([]any{}), "created_by_principal_key": rawOf("ap-clerk-01")}
+	clerk := Session{Position: positions.POSITIONS["AP_CLERK"], PrincipalKey: "ap-clerk-01"}
+	other := Session{Position: positions.POSITIONS["CASHIER"], PrincipalKey: "cashier-01"}
+	if !voucherVisible(clerk, empty) || voucherVisible(other, empty) {
+		t.Fatal("an empty voucher must be visible to its creator only")
+	}
+
+	d, _ := newToolDeps(t)
+	ctx := context.Background()
+	seedDraft(t, d, "jv-memo", "PENDING_CHECKER", "cashier-01", [][2]string{{"6100", ""}, {"1110", ""}}, TestSHA)
+	snap, err := d.Store.Journal(ctx, "jv-memo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap["lines"] = rawOf([]map[string]any{
+		{"line_number": 1, "account_code": "6100", "account_name": "", "debit": "80.0000", "credit": "0.0000", "memo": ""},
+		{"line_number": 2, "account_code": "1110", "account_name": "", "debit": "0.0000", "credit": "80.0000", "memo": ""},
+	})
+	snap["memo"] = rawOf("bank fee for the director")
+	if _, err := d.Store.SaveJournal(ctx, store.SaveJournalCommand{Entry: snap, At: "2026-10-12T08:30:00+00:00"}); err != nil {
+		t.Fatal(err)
+	}
+	postDraft(t, d, "jv-memo")
+	memoSeen := func(position string) bool {
+		res, err := call(t, d, position, "get_account_ledger", map[string]any{"account_code": "6100"})
+		if err != nil {
+			t.Fatalf("%s ledger: %v", position, err)
+		}
+		text, _ := EncodeResult(res)
+		return strings.Contains(text, "bank fee for the director")
+	}
+	if memoSeen("AP_CLERK") {
+		t.Fatal("the payables accountant read the memo of a voucher it cannot open")
+	}
+	if !memoSeen("GL_ACCOUNTANT") {
+		t.Fatal("the chief accountant lost the voucher memo")
+	}
+}

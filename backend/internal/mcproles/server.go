@@ -217,10 +217,15 @@ func (c *callAudit) record(ctx context.Context, outcome, errorCode, errorMessage
 
 // forWrite is the row a store write commits with: the call succeeded as far
 // as this write goes.
-func (c *callAudit) forWrite(ctx context.Context, journalID string) (*store.AuditRecord, error) {
+func (c *callAudit) forWrite(ctx context.Context, journalID, entity string) (*store.AuditRecord, error) {
 	rec, err := c.record(ctx, "OK", "", "", journalID)
 	if err != nil {
 		return nil, err
+	}
+	// The row names the entity the write touched, not the argument the
+	// caller sent (REQ-0035 review P3-9).
+	if entity != "" {
+		rec.EntityCode = &entity
 	}
 	return &rec, nil
 }
@@ -285,9 +290,10 @@ func (a auditingStore) SaveJournal(ctx context.Context, cmd store.SaveJournalCom
 	if call == nil || cmd.Audit != nil {
 		return a.Store.SaveJournal(ctx, cmd)
 	}
-	var journalID string
+	var journalID, entity string
 	_ = json.Unmarshal(cmd.Entry["journal_id"], &journalID)
-	rec, err := call.forWrite(ctx, journalID)
+	_ = json.Unmarshal(cmd.Entry["entity_code"], &entity)
+	rec, err := call.forWrite(ctx, journalID, entity)
 	if err != nil {
 		return store.SaveJournalResult{}, err
 	}
@@ -306,7 +312,7 @@ func (a auditingStore) ClaimDocumentForProposal(ctx context.Context, cmd store.C
 	}
 	var journalID string
 	_ = json.Unmarshal(cmd.Draft["journal_id"], &journalID)
-	rec, err := call.forWrite(ctx, journalID)
+	rec, err := call.forWrite(ctx, journalID, cmd.EntityCode)
 	if err != nil {
 		return store.ConversionResult{}, err
 	}
@@ -327,7 +333,7 @@ func (a auditingStore) RaiseException(ctx context.Context, cmd store.RaiseExcept
 	if cmd.Record.JournalID != nil {
 		journalID = *cmd.Record.JournalID
 	}
-	rec, err := call.forWrite(ctx, journalID)
+	rec, err := call.forWrite(ctx, journalID, cmd.Record.EntityCode)
 	if err != nil {
 		return store.Exception{}, err
 	}
@@ -346,7 +352,7 @@ func (a auditingStore) ResolveException(ctx context.Context, cmd store.ResolveEx
 	if call == nil || cmd.Audit != nil {
 		return a.Store.ResolveException(ctx, cmd)
 	}
-	rec, err := call.forWrite(ctx, "")
+	rec, err := call.forWrite(ctx, "", "")
 	if err != nil {
 		return store.Exception{}, false, err
 	}
@@ -363,7 +369,7 @@ func (a auditingStore) ProposeExceptionResolution(ctx context.Context, cmd store
 	if call == nil || cmd.Audit != nil {
 		return a.Store.ProposeExceptionResolution(ctx, cmd)
 	}
-	rec, err := call.forWrite(ctx, "")
+	rec, err := call.forWrite(ctx, "", "")
 	if err != nil {
 		return store.ExceptionProposal{}, false, err
 	}
