@@ -206,6 +206,32 @@ func OutOfScope(position Position, accountCodes []string) []string {
 	return out
 }
 
+// expenseSplitAccounts are the accounts a position may write through the
+// personal expense split on top of its own scope (REQ-0035 review P2-10,
+// owner decision SRC-0033): the payables accountant records the split, so
+// its director-loan line (2190) and its bank line (1110) are added for this
+// one entry. The payables accountant's scope elsewhere is unchanged, so the
+// bank stays with the cashier for every other voucher.
+var expenseSplitAccounts = map[string][]string{
+	"AP_CLERK": {"2190", "1110"},
+}
+
+// ExpenseSplitOutOfScope lists the split's account codes outside what the
+// position may write through the personal expense split.
+func ExpenseSplitOutOfScope(position Position, accountCodes []string) []string {
+	extra := map[string]bool{}
+	for _, code := range expenseSplitAccounts[position.PositionID] {
+		extra[code] = true
+	}
+	out := []string{}
+	for _, code := range accountCodes {
+		if !extra[code] && !InScope(position, code) {
+			out = append(out, code)
+		}
+	}
+	return out
+}
+
 // VisibleAccounts mirrors positions.visible_accounts.
 func VisibleAccounts(position Position, allCodes []string) []string {
 	if position.ReadAllAccounts {

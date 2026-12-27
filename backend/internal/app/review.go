@@ -104,7 +104,7 @@ func (s *ReviewService) authorize(ctx context.Context, key string, journal vouch
 			pos.PositionID, prep.PositionID, req.PositionID)
 	}
 	if !actor.IsHuman {
-		return reviewAuthority{}, "HUMAN_REVIEWER_REQUIRED: agents may pre-review and advise; approval, rejection and escalation require a human reviewer"
+		return reviewAuthority{}, HumanReviewerRequired
 	}
 	role := positions.RoleCheckerController
 	if pos.PositionID == "CPA_ADVISOR" {
@@ -319,3 +319,7 @@ func conflictErr(err error) bool {
 	}
 	return false
 }
+
+// HumanReviewerRequired is the refusal an agent's review gets, here and at
+// the REST door (REQ-0035 review P2-23).
+const HumanReviewerRequired = "HUMAN_REVIEWER_REQUIRED: agents may pre-review and advise; approval, rejection and escalation require a human reviewer"

@@ -583,6 +583,10 @@ func buildConsistencyChecks(comp *TrialBalanceCompilation, f *WindowFigures, com
 		BalanceSheetVariance:         variance,
 		CashFlowReconcilesToBSCash:   computedEnding.Equal(f.EndingCash),
 		CashFlowVariance:             cfVariance,
-		NetProfitFlowsToEquity:       f.OpeningEquityAndCapital.Add(f.AllTimeProfit).Equal(f.TotalEquity),
+		// The profit the balance sheet implies (net assets less opening
+		// equity and capital) must equal the income statement's profit. The
+		// old check compared TotalEquity with its own definition and was
+		// always true (REQ-0035 review P3-15).
+		NetProfitFlowsToEquity: f.TotalAssets.Sub(f.TotalLiabilities).Sub(f.OpeningEquityAndCapital).Equal(f.AllTimeProfit),
 	}, nil
 }

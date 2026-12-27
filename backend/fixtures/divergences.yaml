@@ -244,3 +244,14 @@ entries:
       proposal a human posts. The flow's bill steps therefore run under other
       principals; the Go test replays the same receivables and payables flow
       (invoice, collect, record, approve, pay, refusals) under the new rules.
+  - finding: REV-P2-10
+    module: rest
+    scenario: legacy_flow_split
+    test: TestReviewP210SplitNeedsRealEvidence
+    reason: >
+      The recording's splits rely on the reference's default evidence URI or
+      free text. The fix requires evidence_uri to name a document uploaded
+      to the entity and drops the default, so every recorded split now
+      answers 400 EVIDENCE_NOT_FOUND and the steps after them change. The Go
+      test replays the split with no evidence, free-text evidence and an
+      uploaded receipt.

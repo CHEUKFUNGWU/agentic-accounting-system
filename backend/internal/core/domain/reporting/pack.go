@@ -46,7 +46,10 @@ type PackSplit struct {
 }
 
 // CustomAJE is one opaque custom adjusting-entry record; the pack counts
-// them and never reads fields.
+// them and never reads fields. The operating-expense figure comes from the
+// posted ledger, so the note says that the AJEs are logged, not that the
+// figure includes them (REQ-0035 review P3-14: an AJE counts in the figure
+// only once its journal posts).
 type CustomAJE struct{}
 
 // PackInput is everything generate_reporting_pack reads.
@@ -592,7 +595,7 @@ func packDetailSchedules(in PackInput, comp *TrialBalanceCompilation, f *WindowF
 			Items: []DetailScheduleItem{
 				{Item: "Total Revenue (PL-10)", Amount: f.TotalRevenue, Note: fmt.Sprintf("Gross Margin %s", gm)},
 				{Item: "Direct COGS (PL-20)", Amount: negDisplay(f.TotalCOGS), Note: "Cloud GPU & LLM API tokens"},
-				{Item: "Operating Expenses (PL-40)", Amount: negDisplay(f.TotalOpex), Note: fmt.Sprintf("Includes %d custom AJE(s)", len(in.CustomAJEs))},
+				{Item: "Operating Expenses (PL-40)", Amount: negDisplay(f.TotalOpex), Note: fmt.Sprintf("From the posted ledger (%d custom AJE(s) logged)", len(in.CustomAJEs))},
 				{Item: "Depreciation & Tax", Amount: negDisplay(depAndTax), Note: "Month-end provisions"},
 				{Item: "Net Profit for the Period", Amount: f.AllTimeProfit, Note: fmt.Sprintf("Net Margin %s", nm)},
 			},

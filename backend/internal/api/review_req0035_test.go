@@ -956,3 +956,461 @@ func TestReviewP113AgentsStayInTheirEntity(t *testing.T) {
 		t.Errorf("cpa reads %s's voucher = %d %v, want 200", otherEntity, resp.StatusCode, out)
 	}
 }
+
+// REQ-0035 review P2-2: a Monolith journal that allocates the same bill on
+// two lines is refused, so one entry cannot settle a bill twice.
+func TestReviewP22MonolithAllocationsAccumulate(t *testing.T) {
+	base := reviewServer(t)
+	billID := approvedBill(t, base, "INV-P22", 100)
+	agent := agentCaller(t, base, "finance-manager-01")
+	code, body := agent.do("journal.create", map[string]any{
+		"memo": "Settle twice", "reference": "PAY-P22", "date": "2026-10-20",
+		"lines": []any{
+			map[string]any{"accountCode": "2010", "debit": 100, "allocation": map[string]any{"documentId": billID, "amount": 100}},
+			map[string]any{"accountCode": "2010", "debit": 100, "allocation": map[string]any{"documentId": billID, "amount": 100}},
+			map[string]any{"accountCode": "1010", "credit": 200},
+		},
+	})
+	if code == 200 || !strings.Contains(fmt.Sprint(body["detail"]), "INVALID_ALLOCATION") {
+		t.Fatalf("bill allocated twice = %d %v, want INVALID_ALLOCATION", code, body["detail"])
+	}
+}
+
+// REQ-0035 review P2-7: ticking a close checklist item attests the step was
+// done, so an agent cannot tick it; a person can.
+func TestReviewP27CloseChecklistIsAPersons(t *testing.T) {
+	principals := append(append([]testPrincipal{}, reviewPrincipals...),
+		testPrincipal{PrincipalKey: "gl-chief-01", PositionID: "GL_ACCOUNTANT", DisplayName: "GL Bot", IsHuman: false})
+	base, provision := findingServer(t, principals)
+	for _, p := range principals {
+		pw := ""
+		if p.IsHuman {
+			pw = "pw"
+		}
+		if err := provision(context.Background(), p.PrincipalKey, pw); err != nil {
+			t.Fatalf("provision %s: %v", p.PrincipalKey, err)
+		}
+	}
+	code, body := agentCaller(t, base, "gl-chief-01").do("close.checklist", map[string]any{"id": "CLS-03"})
+	if code != 403 || !strings.Contains(fmt.Sprint(body["detail"]), "HUMAN_REVIEW_REQUIRED") {
+		t.Fatalf("agent ticks a close step = %d %v, want 403 HUMAN_REVIEW_REQUIRED", code, body["detail"])
+	}
+	ws := humanCaller(t, base, "cpa-griffin").must("close.checklist", map[string]any{"id": "CLS-03"})
+	if wsFind(t, ws, "closeChecklist", "CLS-03")["completed"] == nil {
+		t.Fatal("person's tick did not record")
+	}
+}
+
+// REQ-0035 review P2-8: a duplicate-bill override records the principal who
+// sent it, not a key the payload names.
+func TestReviewP28DuplicateOverrideRecordsTheActor(t *testing.T) {
+	base := reviewServer(t)
+	recordedBill(t, base, map[string]any{"vendor": "Acme Supplies", "reference": "DUP-P28", "dueDate": "2026-11-15",
+		"expenseAccountCode": "6250", "amount": 80})
+	agent := agentCaller(t, base, billRecorder)
+	out := agent.must("bill.create", map[string]any{"vendor": "Acme Supplies", "reference": "DUP-P28", "dueDate": "2026-11-15",
+		"expenseAccountCode": "6250", "amount": 80,
+		"duplicateOverride": map[string]any{"reason": "second delivery", "by_principal_key": "founder-director-01"}})
+	ws := cpaPosts(t, base, out, "bill.create")
+	bill := wsFind(t, ws, "payables", lastID(t, ws, "payables"))
+	ov, _ := bill["duplicateOverride"].(map[string]any)
+	if ov == nil || ov["by_principal_key"] != billRecorder {
+		t.Fatalf("override = %v, want decided by %s, not the payload's founder", ov, billRecorder)
+	}
+}
+
+// REQ-0035 review P2-9: a bill records its creator, and a bill whose creator
+// is unknown cannot be approved, instead of skipping the maker-checker check.
+func TestReviewP29BillApprovalNeedsAKnownCreator(t *testing.T) {
+	hooks := &apitest.Hooks{}
+	base, provision := newTestServer(t, apitest.Options{
+		FixedNow: time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC), DataDir: t.TempDir(), Case: "review-p29",
+		Principals: reviewPrincipals, Hooks: hooks,
+	})
+	for _, p := range reviewPrincipals {
+		pw := ""
+		if p.IsHuman {
+			pw = "pw"
+		}
+		if err := provision(context.Background(), p.PrincipalKey, pw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	billID := recordedBill(t, base, map[string]any{"vendor": "Acme Supplies", "reference": "P29", "dueDate": "2026-11-15",
+		"expenseAccountCode": "6250", "amount": 70})
+	st := hooks.Store.(store.Store)
+	ctx := context.Background()
+	payload, receipts, rev, err := st.LoadWorkspace(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ws map[string]any
+	if err := json.Unmarshal(payload, &ws); err != nil {
+		t.Fatal(err)
+	}
+	if b := wsFind(t, ws, "payables", billID); b["createdByPrincipalKey"] != billRecorder {
+		t.Fatalf("bill creator = %v, want %s", b["createdByPrincipalKey"], billRecorder)
+	}
+	// Strip what names the creator, as for a bill recorded before this fix
+	// whose audit row is gone.
+	delete(wsFind(t, ws, "payables", billID), "createdByPrincipalKey")
+	logs, _ := ws["auditLogs"].([]any)
+	kept := []any{}
+	for _, raw := range logs {
+		if m, _ := raw.(map[string]any); m != nil && m["action"] == "Record Bill" && m["targetId"] == billID {
+			continue
+		}
+		kept = append(kept, raw)
+	}
+	ws["auditLogs"] = kept
+	edited, _ := json.Marshal(ws)
+	if ok, err := st.SaveWorkspace(ctx, store.SaveWorkspaceCommand{ExpectedRevision: rev, Payload: edited, Receipts: receipts}); err != nil || !ok {
+		t.Fatalf("save workspace: %v %v", ok, err)
+	}
+	code, body := humanCaller(t, base, "founder-director-01").do("bill.approve", map[string]any{"id": billID})
+	if code != 409 || !strings.Contains(fmt.Sprint(body["detail"]), "SOD_CREATOR_UNKNOWN") {
+		t.Fatalf("approve a bill with no known creator = %d %v, want 409 SOD_CREATOR_UNKNOWN", code, body["detail"])
+	}
+}
+
+// REQ-0035 review P2-10: the personal expense split's evidence must be a
+// document uploaded to the entity; the reference defaulted to a sample URI
+// and took any text.
+func TestReviewP210SplitNeedsRealEvidence(t *testing.T) {
+	base := reviewServer(t)
+	ap := apitest.Token("ap-clerk-01")
+	doc := uploadMultipart(t, base+"/api/v1/documents", ap, "receipt.pdf", "%PDF-1.4 receipt",
+		map[string]string{"entity_code": "AU-OPC-01", "doc_type": "RECEIPT"})
+	docID := fmt.Sprint(doc["document_id"])
+	if d, ok := doc["document"].(map[string]any); ok {
+		docID = fmt.Sprint(d["document_id"])
+	}
+	split := func(evidence string) (int, map[string]any) {
+		body := map[string]any{"entity_code": "AU-OPC-01", "expense_description": "Founder phone",
+			"gross_amount_paid": "1100.0000", "tax_rate": "0.10", "business_use_pct": "0.60"}
+		if evidence != "" {
+			body["evidence_uri"] = evidence
+		}
+		resp, out := doJSON(t, http.MethodPost, base+"/api/v1/webhooks/personal-expense-split", ap, "", body)
+		return resp.StatusCode, out
+	}
+	if code, out := split(""); code != 400 || !strings.HasPrefix(fmt.Sprint(out["detail"]), "EVIDENCE_REQUIRED") {
+		t.Errorf("split with no evidence = %d %v, want 400 EVIDENCE_REQUIRED (no default receipt)", code, out["detail"])
+	}
+	if code, out := split("s3://agentic-evidence-vault/2026/10/mixed-receipt-101.pdf"); code != 400 ||
+		!strings.HasPrefix(fmt.Sprint(out["detail"]), "EVIDENCE_NOT_FOUND") {
+		t.Errorf("split with free-text evidence = %d %v, want 400 EVIDENCE_NOT_FOUND", code, out["detail"])
+	}
+	if code, out := split(docID); code != 200 {
+		t.Errorf("split with an uploaded receipt %s = %d %v, want 200", docID, code, out)
+	}
+}
+
+// REQ-0035 review P2-13: without an Idempotency-Key two identical vouchers
+// are two vouchers; with one, a resend replays the first, and the same key
+// with another payload is refused.
+func TestReviewP213IdempotencyKeyDecidesReplays(t *testing.T) {
+	base := reviewServer(t)
+	agent := apitest.Token("ap-clerk-01")
+	ids := map[string]bool{}
+	for i := 0; i < 2; i++ {
+		resp, out := doJSON(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", prepaidDraft("P213 same content"))
+		if resp.StatusCode != 200 {
+			t.Fatalf("create: %d %v", resp.StatusCode, out)
+		}
+		ids[voucherID(t, out)] = true
+	}
+	if len(ids) != 2 {
+		t.Fatalf("two identical vouchers without a key = %d vouchers, want 2", len(ids))
+	}
+	_, first := doJSONKey(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", "p213-key", prepaidDraft("P213 keyed"))
+	_, again := doJSONKey(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", "p213-key", prepaidDraft("P213 keyed"))
+	if voucherID(t, first) != voucherID(t, again) {
+		t.Fatalf("keyed resend made %s, want the first %s", voucherID(t, again), voucherID(t, first))
+	}
+	resp, out := doJSONKey(t, http.MethodPost, base+"/api/v1/vouchers", agent, "", "p213-key", prepaidDraft("P213 other content"))
+	if resp.StatusCode != 409 || !strings.HasPrefix(fmt.Sprint(out["detail"]), "IDEMPOTENCY_KEY_REUSED") {
+		t.Fatalf("same key, other payload = %d %v, want 409 IDEMPOTENCY_KEY_REUSED", resp.StatusCode, out)
+	}
+}
+
+// REQ-0035 review P2-17: unreadable workspace receipts refuse the command
+// instead of running it as if no receipt existed.
+func TestReviewP217CorruptReceiptsFailClosed(t *testing.T) {
+	hooks := &apitest.Hooks{}
+	base, provision := newTestServer(t, apitest.Options{
+		FixedNow: time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC), DataDir: t.TempDir(), Case: "review-p217",
+		Principals: reviewPrincipals, Hooks: hooks,
+	})
+	for _, p := range reviewPrincipals {
+		pw := ""
+		if p.IsHuman {
+			pw = "pw"
+		}
+		if err := provision(context.Background(), p.PrincipalKey, pw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cpa := humanCaller(t, base, "cpa-griffin")
+	cpa.workspace()
+	st := hooks.Store.(store.Store)
+	ctx := context.Background()
+	payload, _, rev, err := st.LoadWorkspace(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.SaveWorkspace(ctx, store.SaveWorkspaceCommand{ExpectedRevision: rev, Payload: payload,
+		Receipts: []byte(`{"broken":`)}); err != nil || !ok {
+		t.Fatalf("save: %v %v", ok, err)
+	}
+	code, body := cpa.do("preferences.update", map[string]any{"theme": "dark"})
+	if code != 500 || !strings.Contains(fmt.Sprint(body["detail"]), "WORKSPACE_RECEIPTS_CORRUPT") {
+		t.Fatalf("command with corrupt receipts = %d %v, want 500 WORKSPACE_RECEIPTS_CORRUPT", code, body["detail"])
+	}
+}
+
+// REQ-0035 review P2-22 (SRC-0033): only a person closes an exception. The
+// queue lists an agent's proposal beside the OPEN exception; an agent
+// cannot close it over REST, and a person confirms the proposal.
+func TestReviewP222OnlyAPersonClosesAnException(t *testing.T) {
+	hooks := &apitest.Hooks{}
+	base, provision := newTestServer(t, apitest.Options{
+		FixedNow: time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC), DataDir: t.TempDir(), Case: "review-p222",
+		Principals: reviewPrincipals, Hooks: hooks,
+	})
+	for _, p := range reviewPrincipals {
+		pw := ""
+		if p.IsHuman {
+			pw = "pw"
+		}
+		if err := provision(context.Background(), p.PrincipalKey, pw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st := hooks.Store.(store.Store)
+	ctx := context.Background()
+	if _, err := st.RaiseException(ctx, store.RaiseExceptionCommand{Record: store.Exception{
+		ExceptionID: "EXC-P222", EntityCode: "AU-OPC-01", Subject: "unknown vendor",
+		RaisedByPrincipalKey: "finance-manager-01", RaisedByPosition: "FINANCE_MANAGER"}, At: "2026-10-20T09:00:00+00:00"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := st.ProposeExceptionResolution(ctx, store.ProposeExceptionResolutionCommand{Proposal: store.ExceptionProposal{
+		ExceptionID: "EXC-P222", ProposedByPrincipalKey: "finance-manager-01", ProposedByPosition: "FINANCE_MANAGER",
+		Note: "booked to 6100"}, At: "2026-10-20T10:00:00+00:00"}); err != nil || !ok {
+		t.Fatalf("propose: %v %v", ok, err)
+	}
+
+	resolveURL := base + "/api/v1/exceptions/EXC-P222/resolve"
+	if resp, _ := doJSON(t, http.MethodPost, resolveURL, apitest.Token("finance-manager-01"), "", map[string]any{"note": "closing it myself"}); resp.StatusCode != 403 {
+		t.Fatalf("agent resolve status = %d, want 403", resp.StatusCode)
+	}
+
+	cookie, csrf := humanSession(t, base, "cpa-griffin")
+	listReq, _ := http.NewRequest(http.MethodGet, base+"/api/v1/exceptions?entity_code=AU-OPC-01&status=OPEN", nil)
+	listReq.Header.Set("Cookie", cookie)
+	listResp, err := http.DefaultClient.Do(listReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list map[string]any
+	_ = json.NewDecoder(listResp.Body).Decode(&list)
+	listResp.Body.Close()
+	if listResp.StatusCode != 200 || !strings.Contains(fmt.Sprint(list), "booked to 6100") {
+		t.Fatalf("queue = %d %v, want the OPEN exception with its proposal", listResp.StatusCode, list)
+	}
+
+	req, _ := http.NewRequest(http.MethodPost, resolveURL, strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cookie", cookie)
+	req.Header.Set("X-CSRF-Token", csrf)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("person's resolve = %d %v", resp.StatusCode, body)
+	}
+	exc, _ := body["exception"].(map[string]any)
+	if exc["status"] != "RESOLVED" || exc["resolved_by_principal_key"] != "cpa-griffin" || exc["resolution_note"] != "booked to 6100" {
+		t.Fatalf("closed exception = %v, want RESOLVED by cpa-griffin with the proposal's note", exc)
+	}
+	again, _ := http.NewRequest(http.MethodPost, resolveURL, strings.NewReader(`{"note":"again"}`))
+	again.Header.Set("Content-Type", "application/json")
+	again.Header.Set("Cookie", cookie)
+	again.Header.Set("X-CSRF-Token", csrf)
+	if r2, err := http.DefaultClient.Do(again); err != nil || r2.StatusCode != 404 {
+		t.Fatalf("second resolve of a closed exception = %v %v, want 404", r2.StatusCode, err)
+	}
+}
+
+// REQ-0035 review P2-23: agents that hold a reviewing position are refused
+// at the REST door for every review route.
+func TestReviewP223ReviewingAgentsCannotApproveOverREST(t *testing.T) {
+	principals := append([]testPrincipal{
+		{PrincipalKey: "gl-chief-01", PositionID: "GL_ACCOUNTANT", DisplayName: "GL Chief Bot", IsHuman: false},
+	}, reviewPrincipals...)
+	base, provision := findingServer(t, principals)
+	for _, p := range principals {
+		pw := ""
+		if p.IsHuman {
+			pw = "pw"
+		}
+		if err := provision(context.Background(), p.PrincipalKey, pw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, agent := range []string{"finance-manager-01", "gl-chief-01"} {
+		for _, route := range []struct {
+			path string
+			body map[string]any
+		}{
+			{"/api/v1/vouchers/jv-any/approve", map[string]any{}},
+			{"/api/v1/vouchers/jv-any/reject", map[string]any{"reason": "no"}},
+			{"/api/v1/journals/jv-any/review", map[string]any{"action": "APPROVE"}},
+		} {
+			resp, body := doJSON(t, http.MethodPost, base+route.path, apitest.Token(agent), "", route.body)
+			if resp.StatusCode != 403 || !strings.HasPrefix(fmt.Sprint(body["detail"]), "HUMAN_REVIEWER_REQUIRED") {
+				t.Errorf("%s %s = %d %v, want 403 HUMAN_REVIEWER_REQUIRED", agent, route.path, resp.StatusCode, body["detail"])
+			}
+		}
+	}
+}
+
+// REQ-0035 review P2-25: an upload is capped while it streams, and an
+// attachment to someone else's voucher is refused before its body is read.
+func TestReviewP225UploadsAreCappedAndOwnerChecked(t *testing.T) {
+	principals := []testPrincipal{
+		{PrincipalKey: "ap-clerk-01", PositionID: "AP_CLERK", DisplayName: "AP Clerk Bot (應付會計)", IsHuman: false},
+		{PrincipalKey: "ap-clerk-02", PositionID: "AP_CLERK", DisplayName: "Second AP Bot", IsHuman: false},
+	}
+	base, provision := findingServer(t, principals)
+	for _, p := range principals {
+		if err := provision(context.Background(), p.PrincipalKey, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owner := apitest.Token("ap-clerk-01")
+	resp, out := doJSON(t, http.MethodPost, base+"/api/v1/vouchers", owner, "", map[string]any{
+		"entity_code": "AU-OPC-01", "period": "2026-10", "accounting_date": "2026-10-18", "memo": "p225",
+		"lines": []any{
+			map[string]any{"account_code": "6100", "debit": "20.0000", "credit": "0.0000"},
+			map[string]any{"account_code": "1420", "debit": "0.0000", "credit": "20.0000"},
+		},
+	})
+	if resp.StatusCode != 200 {
+		t.Fatalf("create: %d %v", resp.StatusCode, out)
+	}
+	jid := out["voucher"].(map[string]any)["journal_id"].(string)
+
+	// A stranger's request is refused on ownership, whatever its body.
+	req, _ := http.NewRequest(http.MethodPost, base+"/api/v1/vouchers/"+jid+"/attachments", strings.NewReader("not multipart"))
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+	req.Header.Set("Authorization", "Bearer "+apitest.Token("ap-clerk-02"))
+	stranger, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stranger.Body.Close()
+	if stranger.StatusCode != 403 {
+		t.Fatalf("stranger's upload = %d, want 403 before the body is parsed", stranger.StatusCode)
+	}
+
+	big := strings.Repeat("x", maxUploadRequestBytes+1024)
+	if code, body := postMultipart(t, base+"/api/v1/vouchers/"+jid+"/attachments", owner, "big.txt", big, nil); code != 413 {
+		t.Fatalf("oversized attachment = %d %v, want 413", code, body)
+	}
+	if code, body := postMultipart(t, base+"/api/v1/documents", owner, "big.txt", big, map[string]string{"entity_code": "AU-OPC-01"}); code != 413 {
+		t.Fatalf("oversized document = %d %v, want 413", code, body)
+	}
+}
+
+// REQ-0035 review P2-4: periods are opened by a person; an agent cannot.
+func TestReviewP24APersonOpensAPeriod(t *testing.T) {
+	base := reviewServer(t)
+	url := base + "/api/v1/entities/AU-OPC-01/periods"
+	if resp, _ := doJSON(t, http.MethodPost, url, apitest.Token("finance-manager-01"), "", map[string]any{"period_code": "2027-01"}); resp.StatusCode != 403 {
+		t.Fatalf("agent opening a period = %d, want 403", resp.StatusCode)
+	}
+	cookie, csrf := humanSession(t, base, "cpa-griffin")
+	open := func(code string) (int, map[string]any) {
+		req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(`{"period_code":"`+code+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Cookie", cookie)
+		req.Header.Set("X-CSRF-Token", csrf)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	code, out := open("2027-01")
+	period, _ := out["period"].(map[string]any)
+	if code != 200 || period["status"] != "OPEN" || period["period_code"] != "2027-01" {
+		t.Fatalf("person opening 2027-01 = %d %v", code, out)
+	}
+	if code, _ := open("2027-13"); code != 400 {
+		t.Fatalf("opening an invalid period = %d, want 400", code)
+	}
+}
+
+// REQ-0035 review P3-17: an amortization schedule recognizes once per
+// period, not once ever, and a workspace saved without preferences takes a
+// preferences update.
+func TestReviewP317MonolithEdges(t *testing.T) {
+	hooks := &apitest.Hooks{}
+	base, provision := newTestServer(t, apitest.Options{
+		FixedNow: time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC), DataDir: t.TempDir(), Case: "review-p317",
+		Principals: reviewPrincipals, Hooks: hooks,
+	})
+	for _, p := range reviewPrincipals {
+		pw := ""
+		if p.IsHuman {
+			pw = "pw"
+		}
+		if err := provision(context.Background(), p.PrincipalKey, pw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cpa := humanCaller(t, base, "fm-human")
+	cpa.workspace()
+	st := hooks.Store.(store.Store)
+	ctx := context.Background()
+	edit := func(change func(map[string]any)) {
+		payload, receipts, rev, err := st.LoadWorkspace(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var state map[string]any
+		dec := json.NewDecoder(bytes.NewReader(payload))
+		dec.UseNumber()
+		if err := dec.Decode(&state); err != nil {
+			t.Fatal(err)
+		}
+		change(state)
+		raw, _ := json.Marshal(state)
+		if ok, err := st.SaveWorkspace(ctx, store.SaveWorkspaceCommand{ExpectedRevision: rev, Payload: raw, Receipts: receipts}); err != nil || !ok {
+			t.Fatalf("save: %v %v", ok, err)
+		}
+	}
+	if code, body := cpa.do("close.amortize", map[string]any{"id": "SCH-DEF-01"}); code != 200 {
+		t.Fatalf("first recognition = %d %v", code, body)
+	}
+	if code, _ := cpa.do("close.amortize", map[string]any{"id": "SCH-DEF-01"}); code != 409 {
+		t.Fatalf("second recognition in one period = %d, want 409", code)
+	}
+	edit(func(state map[string]any) { state["period"] = "2026-11" })
+	if code, body := cpa.do("close.amortize", map[string]any{"id": "SCH-DEF-01"}); code != 200 {
+		t.Fatalf("next period's recognition = %d %v, want 200", code, body)
+	}
+
+	edit(func(state map[string]any) { delete(state, "preferences") })
+	if code, body := cpa.do("preferences.update", map[string]any{"theme": "dark"}); code != 200 {
+		t.Fatalf("preferences update without preferences = %d %v", code, body)
+	}
+}

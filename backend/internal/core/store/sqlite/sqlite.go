@@ -86,13 +86,17 @@ func New(path string, opts Options) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The database holds password hashes and session digests: on a shared
+	// machine only the owner may read it (REQ-0035 review P2-28). SQLite
+	// creates the -wal and -shm files with the database's mode.
+	ownerOnly(path)
 	evidence := opts.EvidenceDir
 	if evidence == "" {
 		evidence = filepath.Join(filepath.Dir(path), "attachments")
 	}
 	// The reference's attachment_root creates the directory on first use;
 	// creating it at open keeps the evidence root observable for backup.
-	if err := os.MkdirAll(evidence, 0o755); err != nil {
+	if err := os.MkdirAll(evidence, 0o700); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("sqlite: evidence dir: %w", err)
 	}
@@ -143,6 +147,16 @@ func withWrite(ctx context.Context, s *Store, fn func(tx *writeTx) error) error 
 	// the pooled connection would return to the pool still holding the
 	// BEGIN IMMEDIATE write lock.
 	rbCtx := context.WithoutCancel(ctx)
+	// A panic inside fn rolls back and releases the connection before it
+	// propagates, so the BEGIN IMMEDIATE lock is not held until restart
+	// (REQ-0035 review P2-11).
+	defer func() {
+		if r := recover(); r != nil {
+			_, _ = tx.conn.ExecContext(rbCtx, "ROLLBACK")
+			_ = tx.conn.Close()
+			panic(r)
+		}
+	}()
 	if err := fn(tx); err != nil {
 		_, _ = tx.conn.ExecContext(rbCtx, "ROLLBACK")
 		_ = tx.conn.Close()
@@ -172,4 +186,14 @@ func constraintErr(err error) bool {
 	}
 	// modernc.org/sqlite surfaces constraint violations with this suffix.
 	return strings.Contains(err.Error(), "constraint failed")
+}
+
+// ownerOnly narrows a database file and its -wal and -shm files to the
+// owner. Missing files are skipped; an in-memory path has none.
+func ownerOnly(path string) {
+	for _, f := range []string{path, path + "-wal", path + "-shm"} {
+		if _, err := os.Stat(f); err == nil {
+			_ = os.Chmod(f, 0o600)
+		}
+	}
 }

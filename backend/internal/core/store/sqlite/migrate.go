@@ -155,11 +155,22 @@ func (s *Store) stamp(ctx context.Context, version int) error {
 		values = append(values, fmt.Sprintf("(%d, 1)", v))
 	}
 	insert := `INSERT INTO goose_db_version (version_id, is_applied) VALUES ` + strings.Join(values, ", ")
-	if _, err := s.db.ExecContext(ctx, create); err != nil {
+	// The version table and its rows are one transaction (REQ-0035 review
+	// P3-4): a failure between them can no longer leave an empty version
+	// table that wedges every later open.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("sqlite: stamp begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, create); err != nil {
 		return fmt.Errorf("sqlite: stamp version table: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx, insert); err != nil {
+	if _, err := tx.ExecContext(ctx, insert); err != nil {
 		return fmt.Errorf("sqlite: stamp versions: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("sqlite: stamp commit: %w", err)
 	}
 	return nil
 }

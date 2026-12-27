@@ -55,7 +55,12 @@ func terminalPasswords(in *os.File, out io.Writer) passwordSource {
 		return strings.TrimRight(line, "\r\n"), nil
 	}
 	tty := isTerminal(in)
+	warned := false
 	return func(prompt string) (string, error) {
+		if !canHideInput && !warned {
+			warned = true
+			fmt.Fprintln(out, "Warning: this platform cannot hide typed input, so the password will be visible as you type it.")
+		}
 		fmt.Fprint(out, prompt)
 		if !tty {
 			return readLine()

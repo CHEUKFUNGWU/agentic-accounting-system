@@ -745,6 +745,21 @@
       "tax_code_default": null
      },
      {
+      "account_code": "3200",
+      "account_id": "AU-OPC-01:3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "allow_manual_je": true,
+      "cash_flow_activity": "NON_CASH",
+      "fs_category": "EQUITY",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "parent_account_id": null,
+      "statement_ref": "EQ",
+      "tax_code_default": null
+     },
+     {
       "account_code": "4100",
       "account_id": "AU-OPC-01:4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
@@ -1022,6 +1037,23 @@
       "statement_ref": "EQ"
      },
      {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "0.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "0.0000",
+      "fs_category": "EQUITY",
+      "normal_balance": "CREDIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "EQ"
+     },
+     {
       "account_code": "4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
       "account_type": "REVENUE",
@@ -1130,8 +1162,8 @@
    "name": "accounts route unchanged",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "accounts": [
@@ -1218,6 +1250,16 @@
      {
       "account_code": "3100",
       "account_name": "Share Capital / Owner's Capital & Opening Surplus (實收資本及期初留存)",
+      "account_type": "EQUITY",
+      "fs_category": "EQUITY",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "statement_ref": "EQ"
+     },
+     {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
       "account_type": "EQUITY",
       "fs_category": "EQUITY",
       "is_active": true,

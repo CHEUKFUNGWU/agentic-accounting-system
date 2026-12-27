@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/store"
@@ -82,14 +83,30 @@ func raise_exception(ctx context.Context, d *Dependencies, args map[string]json.
 	if journalID != "" {
 		record.JournalID = &journalID
 	}
-	if _, err := d.Store.RaiseException(ctx, store.RaiseExceptionCommand{Record: record, At: isoOf(d.now())}); err != nil {
-		return nil, err
-	}
-	return NewObj(
+	response := NewObj(
 		"exception_id", record.ExceptionID,
 		"status", "OPEN",
 		"message", "已交給人處理。不確定時不要猜——升級比編一個看起來合理的分錄安全。",
-	), nil
+	)
+	cmd := store.RaiseExceptionCommand{Record: record, At: isoOf(d.now())}
+	// An idempotency_key makes a retried raise answer with the first
+	// exception instead of opening a second (REQ-0035 review P2-19).
+	receipt := toolReceiptFor(sess, "raise_exception", entityCode, args)
+	if receipt != nil {
+		save, err := receipt.save(response)
+		if err != nil {
+			return nil, err
+		}
+		cmd.Receipt = save
+	}
+	if _, err := d.Store.RaiseException(ctx, cmd); err != nil {
+		var replay *store.ReplayedCommand
+		if receipt != nil && errors.As(err, &replay) {
+			return receipt.replay(replay.Outcome)
+		}
+		return nil, err
+	}
+	return response, nil
 }
 
 // list_exceptions ports _list_exceptions.
@@ -107,7 +124,11 @@ func list_exceptions(ctx context.Context, d *Dependencies, args map[string]json.
 	return NewObj("count", len(rows), "exceptions", exceptionsView(rows)), nil
 }
 
-// resolve_exception ports _resolve_exception.
+// resolve_exception ports _resolve_exception, with one change (REQ-0035
+// review P2-22, SRC-0033): only a person closes an exception. An agent's
+// call records its note as a proposed resolution and the exception stays
+// OPEN until a person confirms it through the REST queue. The reference let
+// the finance manager agent close any exception, its own included.
 func resolve_exception(ctx context.Context, d *Dependencies, args map[string]json.RawMessage) (any, error) {
 	sess, err := CurrentSession(ctx)
 	if err != nil {
@@ -123,11 +144,14 @@ func resolve_exception(ctx context.Context, d *Dependencies, args map[string]jso
 	} else if !inScope {
 		return nil, toolerrf(CodeExceptionNotFound, "'%s'", exceptionID)
 	}
-	_, ok, err := d.Store.ResolveException(ctx, store.ResolveExceptionCommand{
-		ExceptionID:            exceptionID,
-		ResolvedByPrincipalKey: sess.PrincipalKey,
-		Note:                   note,
-		At:                     isoOf(d.now()),
+	_, ok, err := d.Store.ProposeExceptionResolution(ctx, store.ProposeExceptionResolutionCommand{
+		Proposal: store.ExceptionProposal{
+			ExceptionID:            exceptionID,
+			ProposedByPrincipalKey: sess.PrincipalKey,
+			ProposedByPosition:     sess.Position.PositionID,
+			Note:                   note,
+		},
+		At: isoOf(d.now()),
 	})
 	if err != nil {
 		return nil, err
@@ -137,8 +161,9 @@ func resolve_exception(ctx context.Context, d *Dependencies, args map[string]jso
 	}
 	return NewObj(
 		"exception_id", exceptionID,
-		"status", "RESOLVED",
-		"resolved_by", sess.PrincipalKey,
+		"status", "OPEN",
+		"proposed_by", sess.PrincipalKey,
+		"message", "已提出處理建議；例外仍為未結，需由人確認結案。",
 	), nil
 }
 

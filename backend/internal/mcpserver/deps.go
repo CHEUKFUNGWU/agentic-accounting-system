@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
@@ -53,10 +54,25 @@ func (d *Dependencies) newID() string {
 	return NewUUID()
 }
 
-// positionForPrincipal resolves a voucher's preparer position (the
-// reference's position_for_principal over its module-global caches).
-func (d *Dependencies) positionForPrincipal(principalKey string) (positions.Position, bool) {
-	return positions.PositionForPrincipal(principalKey, d.PrincipalPositions)
+// positionForPrincipal resolves a voucher's preparer or reviewer position.
+// The principals table is the record (REQ-0035 review P2-20): an agent made
+// with aasd auth create-agent is not in the seed catalog, and resolving it
+// from the catalog alone dropped its vouchers from every review queue. The
+// override map comes first and the catalog is the fallback for keys with no
+// row.
+func (d *Dependencies) positionForPrincipal(ctx context.Context, principalKey string) (positions.Position, bool) {
+	if p, ok := d.PrincipalPositions[principalKey]; ok {
+		return p, true
+	}
+	if principalKey != "" && d.Store != nil {
+		if row, err := d.Store.PrincipalByKey(ctx, principalKey); err == nil {
+			if p, ok := positions.POSITIONS[row.PositionID]; ok {
+				p.IsHuman = row.IsHuman
+				return p, true
+			}
+		}
+	}
+	return positions.PositionForPrincipal(principalKey, nil)
 }
 
 // NewUUID generates an RFC 4122 v4 UUID (the reference's uuid4), used by
@@ -115,7 +131,7 @@ func (d *Dependencies) SaveAttachment(entityCode, filename string, content []byt
 	sum := store.TokenDigest(string(content))
 	stored := sum[:16] + "-" + safeFilename(filename)
 	dir := filepath.Join(d.EvidenceRoot, entityCode)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("mcpserver: evidence dir: %w", err)
 	}
 	target := filepath.Join(dir, stored)
@@ -124,7 +140,7 @@ func (d *Dependencies) SaveAttachment(entityCode, filename string, content []byt
 			return nil, toolerrf(CodeDocumentHashMismatch, "Existing evidence bytes differ.")
 		}
 	} else {
-		if err := os.WriteFile(target, content, 0o644); err != nil {
+		if err := os.WriteFile(target, content, 0o600); err != nil {
 			return nil, fmt.Errorf("mcpserver: evidence write: %w", err)
 		}
 	}

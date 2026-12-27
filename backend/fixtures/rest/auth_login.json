@@ -266,9 +266,9 @@
    "name": "logout allowed origin",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
     "cache-control": "no-store",
-    "set-cookie": "aas_session=<token>; expires=<date>; max-age=0; path=/api/v1; samesite=lax"
+    "content-type": "application/json",
+    "set-cookie": "aas_session=<token>; expires=<date>; httponly; max-age=0; path=/api/v1; samesite=strict; secure"
    },
    "body": {
     "status": "SIGNED_OUT"
@@ -317,9 +317,9 @@
    "name": "logout",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
     "cache-control": "no-store",
-    "set-cookie": "aas_session=<token>; expires=<date>; max-age=0; path=/api/v1; samesite=lax"
+    "content-type": "application/json",
+    "set-cookie": "aas_session=<token>; expires=<date>; httponly; max-age=0; path=/api/v1; samesite=strict; secure"
    },
    "body": {
     "status": "SIGNED_OUT"

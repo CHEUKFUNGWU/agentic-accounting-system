@@ -51,7 +51,20 @@ type RaiseExceptionCommand struct {
 	At     string
 	// Audit is the tool call's audit row, written in the same transaction.
 	Audit *AuditRecord
+	// Receipt, when set, makes the raise idempotent (REQ-0035 review
+	// P2-19): a present receipt writes no exception and the call returns a
+	// *ReplayedCommand carrying the first outcome. The audit row is still
+	// written.
+	Receipt *SaveReceipt
 }
+
+// ReplayedCommand is the answer of a command whose receipt already existed:
+// nothing was written and Outcome is the first execution's stored outcome.
+type ReplayedCommand struct {
+	Outcome []byte
+}
+
+func (e *ReplayedCommand) Error() string { return "store: command replayed from its receipt" }
 
 // ExceptionsQuery filters get_exceptions. Empty strings mean "no filter".
 type ExceptionsQuery struct {
@@ -67,6 +80,26 @@ type ResolveExceptionCommand struct {
 	ResolvedByPrincipalKey string
 	Note                   string
 	At                     string
+	// Audit is the tool call's audit row, written in the same transaction.
+	Audit *AuditRecord
+}
+
+// ExceptionProposal is an agent's proposed resolution of an OPEN exception
+// (REQ-0035 review P2-22, SRC-0033): only a person closes an exception, so
+// an agent's resolve records its note here for a person to confirm.
+type ExceptionProposal struct {
+	ExceptionID            string `json:"exception_id"`
+	ProposedByPrincipalKey string `json:"proposed_by_principal_key"`
+	ProposedByPosition     string `json:"proposed_by_position"`
+	Note                   string `json:"note"`
+	ProposedAt             string `json:"proposed_at"`
+}
+
+// ProposeExceptionResolutionCommand records one proposal. found is false
+// when the exception does not exist or is no longer OPEN.
+type ProposeExceptionResolutionCommand struct {
+	Proposal ExceptionProposal
+	At       string
 	// Audit is the tool call's audit row, written in the same transaction.
 	Audit *AuditRecord
 }

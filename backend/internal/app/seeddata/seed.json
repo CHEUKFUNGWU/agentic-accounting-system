@@ -174,6 +174,19 @@
       "adjustment_credit": "0.0000"
     },
     {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "fs_category": "EQUITY",
+      "statement_ref": "EQ",
+      "cash_flow_activity": "NON_CASH",
+      "opening_balance": "0.0000",
+      "period_op_debit": "0.0000",
+      "period_op_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "adjustment_credit": "0.0000"
+    },
+    {
       "account_code": "4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
       "account_type": "REVENUE",

@@ -1,9 +1,9 @@
 # REQ-0035 code review: owner decisions
 
 - Source ID: SRC-0033
-- Received: 2026-12-27 (times are the owner's time zone, UTC+08:00)
+- Received: 2026-12-27 and 2026-12-28 (times are the owner's time zone, UTC+08:00)
 - Provider: repository owner via chat
-- Scope: the decisions the REQ-0035 code review (P0–P3 findings, 2026-12-24) left to the owner: P1-1, P1-2 and P1-6, P2-22, and the instruction to fix the findings and merge the fixes. Evidence: [review fixes](../07-reviews/2026-12-27-req-0035-review-fixes.md)
+- Scope: the decisions the REQ-0035 code review (P0–P3 findings, 2026-12-24) left to the owner: P1-1, P1-2 and P1-6, P2-4, P2-5, P2-10, P2-13 and P2-22, and the instructions to fix the findings and merge the fixes. Evidence: [review fixes, P0 and P1](../07-reviews/2026-12-27-req-0035-review-fixes.md), [review fixes, P2 and P3](../07-reviews/2026-12-28-req-0035-review-fixes-p2-p3.md)
 
 ## Original messages
 
@@ -61,6 +61,47 @@ The assistant's messages are preserved as shown to the owner; the owner's replie
 
    > 照你建議
 
+5. 01:33. Assistant:
+
+   > P2 和 P3 裏有兩項牽涉會計或產品規則，要你定。其他項我會照修。
+   >
+   > 1. **P2-5 跨年度損益：** 損益科目的餘額會一直累積到下一年，去年的收入在試算表上變成今年的期初。科目表裏沒有保留盈餘科目。我建議每家公司加一個保留盈餘科目，試算表按 fiscal_periods 的會計年度，把以前年度的損益淨額併入它的期初。這樣不會產生過帳分錄。
+   > 2. **P2-13 重複憑證：** 現在用內容雜湊去重，同一人建兩張內容完全一樣的憑證，第二張會被悄悄吞掉。我建議改成客戶端帶 Idempotency-Key 才去重，沒帶就照建。代價是 B01 反例測試要改成用 key 重送。
+   >
+   > 要照我的建議修這兩項，還是先跳過？
+
+   Owner, 02:00:
+
+   > 都照你建議
+
+6. 02:32. Owner:
+
+   > 修到P2-17先停下來
+
+7. 2026-12-27 23:28. Owner, after the report that P2-1 to P2-17 were fixed:
+
+   > 繼續
+
+   Owner, 23:30:
+
+   > 修完P2-18到P2-28先
+
+8. 2026-12-28 00:05. Assistant, after the report that P2-18 to P2-28 were fixed:
+
+   > P2-4 和 P2-10 還等你定：沒建會計期間就拒絕過帳、軟關帳只讓人做調整；2190 和 1110 加進建這筆分錄的角色範圍再強制檢查。兩項都照建議，接着修其餘 P3 嗎？
+
+   Owner, 02:05:
+
+   > 照建議，繼續 P3
+
+   Owner, 02:05:
+
+   > P2-4 和 P2-10 還等你定：沒建會計期間就拒絕過帳、軟關帳只讓人做調整；2190 和 1110 加進建這筆分錄的角色範圍再強制檢查。兩項都照建議
+
+   Owner, 02:06:
+
+   > 修完就merge
+
 ## Decisions
 
 Observed, from the replies above:
@@ -71,10 +112,17 @@ Observed, from the replies above:
 - P1-6: voucher numbers carry the month: `JV-<year>-<month>-NNNN`, for example `JV-2026-10-0001`.
 - P2-22: only people close items in the human exception queue; an agent may at most propose a resolution that a person confirms.
 - The fixes are merged without a further owner review of the pull requests.
+- P2-5: each entity has a retained earnings account (3200); the trial balance folds prior fiscal years' profit and loss into its opening, with no posting.
+- P2-13: commands are deduplicated only when the client sends an Idempotency-Key; without one every command runs.
+- P2-4: posting into a period that has not been created is refused; a soft-closed period takes only adjustments made by a person.
+- P2-10: 2190 and 1110 are added to the scope of the role that records the personal expense split, and the split's scope is enforced.
+- The P2 and P3 work paused after P2-17 and after P2-28 at the owner's word, and the P2/P3 pull request is merged once the rest of P3 is fixed.
 
 Inferred by the assistant, not stated by the owner:
 
 - P1-2 names no role for recording bills. The assistant gave `bill.create` to the payables accountant agent (AP_CLERK), which reaches the Monolith only through a payables view; the alternative was to leave payments and reconciliation to the founder.
 - P1-13 names entity isolation for every principal. Because the reviewing CPA reads every entity of the group, the fix holds agents to `AU-OPC-01` and leaves people's access to every entity until REQ-0003.
+- P2-4 says "adjustments made by a person". The assistant reads an adjustment as an entry in the `AJE_MONTH_END` or `RJE_RECLASS` layer whose creator's principal row is a person, and added an endpoint for a person to open a period, since posting now needs one.
+- P2-10 says "the role that records the entry". The assistant gave 2190 and 1110 to the payables accountant for the split only, leaving its scope for other vouchers unchanged, so the bank account stays with the cashier elsewhere.
 
 These decisions do not change REQ-0035's status.

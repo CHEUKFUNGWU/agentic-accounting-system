@@ -1044,7 +1044,7 @@
        {
         "amount": "-33200.0000",
         "item": "Operating Expenses (PL-40)",
-        "note": "Includes 0 custom AJE(s)"
+        "note": "From the posted ledger (0 custom AJE(s) logged)"
        },
        {
         "amount": "-13200.0000",
@@ -1083,7 +1083,7 @@
        {
         "amount": "-33200.0000",
         "item": "Operating Expenses (PL-40)",
-        "note": "Includes 0 custom AJE(s)"
+        "note": "From the posted ledger (0 custom AJE(s) logged)"
        },
        {
         "amount": "-13200.0000",
@@ -1122,7 +1122,7 @@
        {
         "amount": "-33200.0000",
         "item": "Operating Expenses (PL-40)",
-        "note": "Includes 0 custom AJE(s)"
+        "note": "From the posted ledger (0 custom AJE(s) logged)"
        },
        {
         "amount": "-13200.0000",
@@ -1161,7 +1161,7 @@
        {
         "amount": "-33200.0000",
         "item": "Operating Expenses (PL-40)",
-        "note": "Includes 0 custom AJE(s)"
+        "note": "From the posted ledger (0 custom AJE(s) logged)"
        },
        {
         "amount": "-13200.0000",
@@ -1222,12 +1222,12 @@
       "gl_balance": "-36200.0000",
       "items": [
        {
-        "amount": "165000.0000",
+        "amount": "150000.0000",
         "item": "G1 Total Sales (incl. GST)",
         "note": "AU Statutory Return Box"
        },
        {
-        "amount": "15000.0000",
+        "amount": "0.0000",
         "item": "1A GST on Sales (Output GST)",
         "note": "AU Statutory Return Box"
        },
@@ -1355,9 +1355,9 @@
     "statutory_tax_schedule": {
      "ending_cash_balance": "161400.0000",
      "filing_boxes": {
-      "1A GST on Sales (Output GST)": "15000.0000",
+      "1A GST on Sales (Output GST)": "0.0000",
       "1B GST Credits on Purchases (Input GST)": "<tax-credit>",
-      "G1 Total Sales (incl. GST)": "165000.0000",
+      "G1 Total Sales (incl. GST)": "150000.0000",
       "PAYG Income Tax Provision": "11200.0000"
      },
      "jurisdiction": "AU",
@@ -1514,6 +1514,22 @@
       "unadjusted_debit": "0.0000"
      },
      {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjusted_credit": "0.0000",
+      "adjusted_debit": "0.0000",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "opening_balance": "0.0000",
+      "period_op_credit": "0.0000",
+      "period_op_debit": "0.0000",
+      "statement_destination": "BALANCE_SHEET (B/S)",
+      "statement_ref": "EQ",
+      "unadjusted_credit": "0.0000",
+      "unadjusted_debit": "0.0000"
+     },
+     {
       "account_code": "4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
       "account_type": "REVENUE",
@@ -1612,8 +1628,8 @@
    "name": "l trial-balance",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "entity_code": "AU-OPC-01",
@@ -1778,6 +1794,23 @@
       "normal_balance": "CREDIT",
       "opening": "-100000.0000",
       "opening_side": "CREDIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "EQ"
+     },
+     {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "0.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "0.0000",
+      "fs_category": "EQUITY",
+      "normal_balance": "CREDIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
       "period_credit": "0.0000",
       "period_debit": "0.0000",
       "statement_ref": "EQ"

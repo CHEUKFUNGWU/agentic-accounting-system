@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -377,8 +378,15 @@ func (s *Server) handlePendingJournals(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleClosePeriod(w http.ResponseWriter, r *http.Request) {
+	// Closing is a person's act with review authority (REQ-0035 review
+	// P3-13: the check read "reviewer or person" and dereferenced a nil
+	// principal).
 	p := principalFromContext(r.Context())
-	if p == nil || !(p.Position.CanReview || p.Position.IsHuman) {
+	if p == nil {
+		writeAPIError(w, unauthorized())
+		return
+	}
+	if !p.Row.IsHuman || !p.Position.CanReview {
 		writeDetail(w, http.StatusForbidden, "NOT_AUTHORIZED_TO_CLOSE: "+p.Row.PrincipalKey+" 不能執行結帳。")
 		return
 	}
@@ -427,10 +435,17 @@ func (s *Server) handleReportingLock(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, http.StatusBadRequest, res.Reason)
 		return
 	}
+	// The payload is marshalled, not concatenated, so a quote or backslash
+	// in a display name cannot break or extend it (REQ-0035 review P3-5).
+	payload, err := lockEventPayload(p.Row.DisplayName, period)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
 	event := &store.OutboxEvent{
 		EventID: s.deps.newID(), EventType: "period.reviewed_and_locked",
 		EntityCode: entity, AggregateID: entity + "-" + period,
-		Payload:   []byte(`{"signed_by":"` + p.Row.DisplayName + `","period":"` + period + `"}`),
+		Payload:   payload,
 		CreatedAt: pyISO(s.deps.now()),
 	}
 	if err := s.deps.Store.SetReportingStatus(r.Context(), entity, "REVIEWED_AND_LOCKED", event); err != nil {
@@ -469,4 +484,52 @@ func pyISO(t time.Time) string {
 		base += fmt.Sprintf(".%06d", t.Nanosecond()/1000)
 	}
 	return base + "+00:00"
+}
+
+// handleOpenPeriod opens a fiscal period (REQ-0035 review P2-4, SRC-0033).
+// Posting needs a stored period now, so a person opens each month before
+// entries post into it. Opening an existing period changes nothing and
+// returns it as stored.
+func (s *Server) handleOpenPeriod(w http.ResponseWriter, r *http.Request) {
+	p := principalFromContext(r.Context())
+	if p == nil || !p.Row.IsHuman {
+		writeAPIError(w, errDetail(http.StatusForbidden, "HUMAN_REQUIRED: Only a person opens a fiscal period."))
+		return
+	}
+	body, _, ae := decodeJSONObject(w, r)
+	if ae != nil {
+		writeAPIError(w, ae)
+		return
+	}
+	code, _ := body["period_code"].(string)
+	entity := chi.URLParam(r, "entityCode")
+	if _, err := s.deps.Store.Entity(r.Context(), entity); err != nil {
+		entityReadFailed(w, err, entity)
+		return
+	}
+	period, err := s.deps.Store.EnsurePeriod(r.Context(), entity, strings.TrimSpace(code), pyISO(s.deps.now()))
+	if err != nil {
+		if store.KindOf(err) == "INVALID_PERIOD" {
+			writeDetail(w, 400, "INVALID_PERIOD: '"+code+"'")
+			return
+		}
+		internalServerError(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "SUCCESS", "period": ledger.ViewOf(period)})
+}
+
+// lockEventPayload is the period.reviewed_and_locked payload, keys in the
+// recorded order.
+func lockEventPayload(signedBy, period string) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(struct {
+		SignedBy string `json:"signed_by"`
+		Period   string `json:"period"`
+	}{signedBy, period}); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }

@@ -415,8 +415,8 @@
    "name": "founder trial-balance",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "entity_code": "AU-OPC-01",
@@ -581,6 +581,23 @@
       "normal_balance": "CREDIT",
       "opening": "-100000.0000",
       "opening_side": "CREDIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "EQ"
+     },
+     {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "0.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "0.0000",
+      "fs_category": "EQUITY",
+      "normal_balance": "CREDIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
       "period_credit": "0.0000",
       "period_debit": "0.0000",
       "statement_ref": "EQ"
@@ -677,8 +694,8 @@
    "name": "auditor trial-balance",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "entity_code": "AU-OPC-01",
@@ -848,6 +865,23 @@
       "statement_ref": "EQ"
      },
      {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "0.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "0.0000",
+      "fs_category": "EQUITY",
+      "normal_balance": "CREDIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "EQ"
+     },
+     {
       "account_code": "4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
       "account_type": "REVENUE",
@@ -939,8 +973,8 @@
    "name": "auditor mcp surfaces",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "surfaces": [
@@ -1148,54 +1182,6 @@
        "whoami"
       ],
       "url": "/mcp/finance-manager/"
-     },
-     {
-      "account_scope": [],
-      "can_prepare": false,
-      "can_review": true,
-      "position": "CPA_ADVISOR",
-      "principal_key": "cpa-griffin",
-      "title": "外部會計師（帳務督導）",
-      "title_en": "External CPA (bookkeeping oversight)",
-      "tool_count": 12,
-      "tools": [
-       "get_account_ledger",
-       "get_agent_activity",
-       "get_pending_reviews",
-       "get_reporting_pack",
-       "get_unreviewed_agent_entries",
-       "get_voucher",
-       "list_accounts",
-       "list_exceptions",
-       "list_vouchers",
-       "raise_exception",
-       "resolve_exception",
-       "whoami"
-      ],
-      "url": "/mcp/cpa-advisor/"
-     },
-     {
-      "account_scope": [],
-      "can_prepare": false,
-      "can_review": false,
-      "position": "FOUNDER_DIRECTOR",
-      "principal_key": "founder-director-01",
-      "title": "創辦人／董事（人）",
-      "title_en": "Founder / Director (human)",
-      "tool_count": 10,
-      "tools": [
-       "get_account_ledger",
-       "get_agent_activity",
-       "get_reporting_pack",
-       "get_unreviewed_agent_entries",
-       "get_voucher",
-       "list_accounts",
-       "list_exceptions",
-       "list_vouchers",
-       "resolve_exception",
-       "whoami"
-      ],
-      "url": "/mcp/founder-director/"
      },
      {
       "account_scope": [],

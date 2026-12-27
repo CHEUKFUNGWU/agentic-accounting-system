@@ -150,6 +150,12 @@ type Store interface {
 	RaiseException(ctx context.Context, cmd RaiseExceptionCommand) (Exception, error)
 	ListExceptions(ctx context.Context, q ExceptionsQuery) ([]Exception, error)
 	ResolveException(ctx context.Context, cmd ResolveExceptionCommand) (Exception, bool, error)
+	// ProposeExceptionResolution records an agent's proposed resolution of
+	// an OPEN exception; found is false for a missing or closed exception
+	// (REQ-0035 review P2-22). ExceptionProposals lists an entity's
+	// proposals, every entity's for an empty code.
+	ProposeExceptionResolution(ctx context.Context, cmd ProposeExceptionResolutionCommand) (ExceptionProposal, bool, error)
+	ExceptionProposals(ctx context.Context, entityCode string) ([]ExceptionProposal, error)
 
 	// TrialBalance reads the legacy trial_balance_accounts rows the frozen
 	// MCP surface serves (list_accounts derives its account dicts from
@@ -218,6 +224,9 @@ type Store interface {
 	SetPrincipalStatus(ctx context.Context, principalID, status string) error
 	ResetPrincipalSecret(ctx context.Context, principalID, newHash string) error
 	TerminateSessions(ctx context.Context, principalID string, now int64) error
+	// ResetPassword is reset-password's three writes in one transaction
+	// (REQ-0035 review P2-28).
+	ResetPassword(ctx context.Context, cmd ResetPasswordCommand) error
 	SeedPrincipals(ctx context.Context, rows []Principal) error // insert-if-absent by principal_key
 	Principals(ctx context.Context) ([]Principal, error)        // ORDER BY principal_key
 
@@ -269,10 +278,10 @@ type Store interface {
 	// PostedEventBy); a command never creates delivery rows itself — only
 	// the orchestrator's EnsureDeliveries does, and its dispatcher works
 	// them through ClaimDueDeliveries and RecordDelivery.
-	EnsureDeliveries(ctx context.Context, targets []DeliveryTarget) (int, error)                                           // insert-if-absent delivery rows for every event matching a target's event_type; returns rows created
-	ClaimDueDeliveries(ctx context.Context, now string, leaseSeconds int, limit int) ([]Delivery, error)                   // one tx: due (next_attempt_at <= now, status PENDING) rows leased by moving next_attempt_at = now+lease
-	RecordDelivery(ctx context.Context, deliveryID string, ok bool, errText string, at string, nextAttemptAt string) error // updates the delivery (DISPATCHED, or PENDING with attempts+1 / FAILED when attempts exhausted) and recomputes the event status per §3.4
-	RecentOutboxEvents(ctx context.Context, limit int) ([]OutboxEventRow, error)                                           // newest first
+	EnsureDeliveries(ctx context.Context, targets []DeliveryTarget) (int, error)                                                  // insert-if-absent delivery rows for every event matching a target's event_type; returns rows created
+	ClaimDueDeliveries(ctx context.Context, now string, leaseSeconds int, limit int) ([]Delivery, error)                          // one tx: due (next_attempt_at <= now, status PENDING) rows leased by moving next_attempt_at = now+lease
+	RecordDelivery(ctx context.Context, deliveryID, lease string, ok bool, errText string, at string, nextAttemptAt string) error // fenced by the claim's lease (review P2-16); updates the delivery (DISPATCHED, or PENDING with attempts+1 / FAILED when attempts exhausted) and recomputes the event status per §3.4
+	RecentOutboxEvents(ctx context.Context, limit int) ([]OutboxEventRow, error)                                                  // newest first
 
 	// SeedMigrationJournal inserts a POSTED migration voucher and its ledger
 	// lines together, without sealing a chain block (the Python reference's
@@ -687,4 +696,13 @@ type AuditQuery struct {
 	Tool         string
 	PrincipalKey string
 	Limit        int
+}
+
+// ResetPasswordCommand changes a principal's password hash, revokes its
+// sessions at At and appends Event, all in one transaction.
+type ResetPasswordCommand struct {
+	PrincipalID  string
+	PasswordHash string
+	At           int64
+	Event        AuthEvent
 }

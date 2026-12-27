@@ -440,10 +440,13 @@ func formatFixed4(m money.Money) string {
 // JournalRecord is one journal as VerifyHashChain sees it
 // (verify_hash_chain takes loose dicts). Amounts cross as strings.
 type JournalRecord struct {
-	Status                string // compared against JournalPosted's value
-	EntryHash             string // empty means absent: the entry is skipped
-	PrevEntryHash         string
-	CreatedAt             string // sort key; stable for equal keys
+	Status        string // compared against JournalPosted's value
+	EntryHash     string // empty means absent: the entry is skipped
+	PrevEntryHash string
+	CreatedAt     string // sort key when no block index; stable for equal keys
+	// BlockIndex is the entry's position in the chain (0 when unknown). The
+	// verifier orders by it, as the allocator does (REQ-0035 review P2-1).
+	BlockIndex            int64
 	JournalID             string
 	EntityCode            string
 	AccountingDate        string
@@ -463,20 +466,25 @@ type ChainReport struct {
 	Error               string
 }
 
-// VerifyHashChain mirrors DeterministicSoDGuard.verify_hash_chain: validates
-// cryptographic integrity and uninterrupted chaining of posted journals.
-// Non-POSTED entries and entries without an entry hash are skipped; the
-// remaining entries sort chronologically by created_at (stable, so equal
-// timestamps keep input order) and must chain from genesis with recomputed
-// hashes.
+// VerifyHashChain validates the cryptographic integrity and uninterrupted
+// chaining of sealed journals. It reads the entries the allocator chains
+// (posting/chain.go): POSTED or REVERSED with an entry hash, ordered by
+// block index, with created_at breaking ties and ordering entries that carry
+// no index (stable, so equal keys keep input order). The frozen reference
+// read POSTED only, so any reversal broke its chain (REQ-0035 review P2-1).
 func VerifyHashChain(journals []JournalRecord) (ChainReport, error) {
 	posted := make([]JournalRecord, 0, len(journals))
 	for _, j := range journals {
-		if j.Status == string(JournalPosted) && j.EntryHash != "" {
+		if (j.Status == string(JournalPosted) || j.Status == "REVERSED") && j.EntryHash != "" {
 			posted = append(posted, j)
 		}
 	}
-	sort.SliceStable(posted, func(a, b int) bool { return posted[a].CreatedAt < posted[b].CreatedAt })
+	sort.SliceStable(posted, func(a, b int) bool {
+		if posted[a].BlockIndex != posted[b].BlockIndex && posted[a].BlockIndex != 0 && posted[b].BlockIndex != 0 {
+			return posted[a].BlockIndex < posted[b].BlockIndex
+		}
+		return posted[a].CreatedAt < posted[b].CreatedAt
+	})
 
 	prevHash := genesisBlock
 	for idx, j := range posted {

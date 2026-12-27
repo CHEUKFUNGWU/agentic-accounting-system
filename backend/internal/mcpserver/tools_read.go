@@ -232,8 +232,10 @@ func get_account_ledger(ctx context.Context, d *Dependencies, args map[string]js
 			} else {
 				running = running.Add(cr.Sub(dr))
 			}
+			// The voucher's own memo fills a blank line memo only for a
+			// voucher this session may open (REQ-0035 review P3-9).
 			memo := strOf(line["memo"])
-			if memo == "" {
+			if memo == "" && voucherVisible(sess, pj.snap) {
 				memo = snapString(pj.snap, "memo")
 			}
 			movements = append(movements, NewObj(
@@ -266,13 +268,17 @@ func get_account_ledger(ctx context.Context, d *Dependencies, args map[string]js
 
 // voucherVisible implements the BL-07 gate: a scoped position (no
 // read_all_accounts) sees a voucher only when every account it touches is
-// inside the position's prepare scope. A voucher with no lines leaks
-// nothing and stays visible.
+// inside the position's prepare scope. A voucher with no lines fails
+// closed: only its creator sees it (REQ-0035 review P3-9; its memo and
+// evidence still say what it is).
 func voucherVisible(sess Session, snap voucher.Snapshot) bool {
 	if sess.Position.ReadAllAccounts {
 		return true
 	}
 	lines, _ := snapRaw(snap, "lines").([]any)
+	if len(lines) == 0 {
+		return snapString(snap, "created_by_principal_key") == sess.PrincipalKey
+	}
 	codes := make([]string, 0, len(lines))
 	for _, raw := range lines {
 		if line, ok := raw.(map[string]any); ok {
@@ -365,7 +371,7 @@ func get_voucher(ctx context.Context, d *Dependencies, args map[string]json.RawM
 	}
 	detail.Set("proposal", proposal)
 	preparerKey := snapString(snap, "created_by_principal_key")
-	preparer, hasPreparer := d.positionForPrincipal(preparerKey)
+	preparer, hasPreparer := d.positionForPrincipal(ctx, preparerKey)
 	preparedBy := any(nil)
 	reviewRequiredFrom := any(nil)
 	if hasPreparer {
@@ -462,7 +468,7 @@ func get_pending_reviews(ctx context.Context, d *Dependencies, args map[string]j
 		if status != "PENDING_CHECKER" && status != "AWAITING_CPA" {
 			continue
 		}
-		preparer, ok := d.positionForPrincipal(snapString(j, "created_by_principal_key"))
+		preparer, ok := d.positionForPrincipal(ctx, snapString(j, "created_by_principal_key"))
 		if !ok || !positions.MayReview(sess.Position, preparer) {
 			continue
 		}
@@ -508,6 +514,10 @@ func get_agent_activity(ctx context.Context, d *Dependencies, args map[string]js
 		if err := json.Unmarshal(raw, &n); err == nil {
 			if v, err := n.Int64(); err == nil && v > 0 {
 				limit = int(v)
+			}
+			// One read returns at most maxActivityRows (REQ-0035 review P3-9).
+			if limit > maxActivityRows {
+				limit = maxActivityRows
 			}
 		}
 	}
@@ -602,8 +612,8 @@ func get_unreviewed_agent_entries(ctx context.Context, d *Dependencies, args map
 		if status != "POSTED" && status != "REVERSED" {
 			continue
 		}
-		preparer, hasPreparer := d.positionForPrincipal(snapString(j, "created_by_principal_key"))
-		reviewer, hasReviewer := d.positionForPrincipal(snapString(j, "approved_by_principal_key"))
+		preparer, hasPreparer := d.positionForPrincipal(ctx, snapString(j, "created_by_principal_key"))
+		reviewer, hasReviewer := d.positionForPrincipal(ctx, snapString(j, "approved_by_principal_key"))
 		if (hasPreparer && preparer.IsHuman) || (hasReviewer && reviewer.IsHuman) {
 			continue
 		}
@@ -767,3 +777,6 @@ func orEmptyBrackets(s string) string {
 	}
 	return s
 }
+
+// maxActivityRows caps one get_agent_activity read.
+const maxActivityRows = 500

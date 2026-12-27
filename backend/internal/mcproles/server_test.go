@@ -417,7 +417,8 @@ func TestWallDenyShapes(t *testing.T) {
 		{"expired", "/mcp/ap-clerk", "aas1.expired-token", 401, "UNAUTHENTICATED"},
 		{"suspended principal", "/mcp/ap-clerk", "aas1.suspended-token", 401, "UNAUTHENTICATED"},
 		{"human principal", "/mcp/ap-clerk", "aas1.human-founder", 401, "UNAUTHENTICATED"},
-		{"human token on human surface", "/mcp/cpa-advisor", "aas1.human-founder", 401, "UNAUTHENTICATED"},
+		// REQ-0035 review P2-18: human-only positions have no MCP surface.
+		{"human-only surface is not mounted", "/mcp/cpa-advisor", "aas1.human-founder", 404, ""},
 		{"position mismatch", "/mcp/ap-clerk", "aas1.test-cashier-01", 403, "POSITION_MISMATCH"},
 	}
 	for _, tc := range cases {
@@ -425,6 +426,9 @@ func TestWallDenyShapes(t *testing.T) {
 			res, body := post(tc.path, tc.bearer)
 			if res.StatusCode != tc.status {
 				t.Fatalf("status = %d, want %d (body %s)", res.StatusCode, tc.status, body)
+			}
+			if tc.code == "" {
+				return
 			}
 			var deny struct {
 				Error  string `json:"error"`

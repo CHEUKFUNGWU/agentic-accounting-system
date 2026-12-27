@@ -106,9 +106,17 @@ func (s *Store) SetReportingStatus(ctx context.Context, entityCode, status strin
 		return fmt.Errorf("store: SetReportingStatus: the event's CreatedAt is required (the store has no clock)")
 	}
 	return withWrite(ctx, s, func(tx *writeTx) error {
-		if _, err := tx.exec(`UPDATE entities SET reporting_status = ? WHERE entity_code = ?`,
-			status, entityCode); err != nil {
+		res, err := tx.exec(`UPDATE entities SET reporting_status = ? WHERE entity_code = ?`,
+			status, entityCode)
+		if err != nil {
 			return fmt.Errorf("sqlite: reporting status: %w", err)
+		}
+		// A missing entity raises no lock event (REQ-0035 review P3-5).
+		if n, err := res.RowsAffected(); err != nil {
+			return fmt.Errorf("sqlite: reporting status: %w", err)
+		} else if n == 0 {
+			return &store.Error{Kind: store.KindEntityNotFound,
+				Message: fmt.Sprintf("ENTITY_NOT_FOUND: '%s'", entityCode)}
 		}
 		if ev != nil {
 			return insertOutboxEventsTx(tx, []store.OutboxEvent{*ev}, "")

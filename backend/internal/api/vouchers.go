@@ -230,7 +230,10 @@ func (s *Server) handleCreateVoucher(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	accountingDate := vals["accounting_date"]
-	if ent, err := s.deps.Store.Entity(r.Context(), entityCode); err == nil && ent.ReportingStatus == "REVIEWED_AND_LOCKED" {
+	if locked, err := s.deps.Store.Entity(r.Context(), entityCode); err != nil {
+		entityReadFailed(w, err, entityCode)
+		return
+	} else if locked.ReportingStatus == "REVIEWED_AND_LOCKED" {
 		writeDetail(w, 400, "PERIOD_LOCKED: 該賬套已簽核封存，不可再新增憑證。")
 		return
 	}
@@ -306,8 +309,8 @@ func (s *Server) handleCreateVoucher(w http.ResponseWriter, r *http.Request) {
 		"ai_reasoning_summary":     rawJSONV(vals["ai_reasoning_summary"]),
 	}
 	payloadHash := sha256Hex(compactMapJSON(body))
-	receiptKey := store.ReceiptKey{PrincipalKey: p.Row.PrincipalKey, EntityCode: entityCode, PayloadHash: payloadHash}
-	receiptOutcome := compactMapJSON(map[string]any{"journal_id": journalID})
+	receiptKey := s.receiptFor(r, p.Row.PrincipalKey, entityCode)
+	receiptOutcome := compactMapJSON(map[string]any{"journal_id": journalID, payloadHashKey: payloadHash})
 	res, err := s.deps.Store.SaveJournal(r.Context(), store.SaveJournalCommand{
 		Entry: entry, At: pyISO(now),
 		Receipt: &store.SaveReceipt{Key: receiptKey, Outcome: receiptOutcome},
@@ -320,6 +323,10 @@ func (s *Server) handleCreateVoucher(w http.ResponseWriter, r *http.Request) {
 		var out map[string]any
 		if err := json.Unmarshal(res.Outcome, &out); err != nil {
 			internalServerError(w)
+			return
+		}
+		if ae := checkReplay(true, out, payloadHash); ae != nil {
+			writeAPIError(w, ae)
 			return
 		}
 		jid, _ := out["journal_id"].(string)
@@ -599,9 +606,20 @@ func (s *Server) handleSubmitVoucher(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entity := snapStr(snap, "entity_code")
-	control := s.controlAccounts(r.Context(), entity)
+	control, err := s.controlAccounts(r.Context(), entity)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	// A failed entity read refuses the submit instead of treating the
+	// entity as unlocked (REQ-0035 review P2-24).
 	periodStatus := positions.PeriodOpen
-	if ent, err := s.deps.Store.Entity(r.Context(), entity); err == nil && ent.ReportingStatus == "REVIEWED_AND_LOCKED" {
+	ent, err := s.deps.Store.Entity(r.Context(), entity)
+	if err != nil {
+		entityReadFailed(w, err, entity)
+		return
+	}
+	if ent.ReportingStatus == "REVIEWED_AND_LOCKED" {
 		periodStatus = positions.PeriodLocked
 	}
 	evidenceRaw := snap["evidence_uris"]
@@ -931,8 +949,32 @@ func (s *Server) handleReverseVoucher(w http.ResponseWriter, r *http.Request) {
 // Attachments
 // ---------------------------------------------------------------------------
 
-func multipartFile(r *http.Request) (content []byte, filename, contentType string, ae *apiError) {
+// maxUploadBytes is the per-file limit for attachments and documents
+// (15 MiB). The request body is capped at the limit plus multipart overhead
+// before it is parsed, so an oversized upload is refused while it streams
+// instead of after it has been read in full (REQ-0035 review P2-25).
+const (
+	maxUploadBytes        = 15 * 1024 * 1024
+	maxUploadRequestBytes = maxUploadBytes + 1<<20
+)
+
+// limitUpload caps a multipart request's body.
+func limitUpload(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadRequestBytes)
+}
+
+// uploadTooLarge reports whether a parse or read failed on the body cap.
+func uploadTooLarge(err error) bool {
+	var tooBig *http.MaxBytesError
+	return errors.As(err, &tooBig)
+}
+
+func multipartFile(w http.ResponseWriter, r *http.Request, tooLarge string) (content []byte, filename, contentType string, ae *apiError) {
+	limitUpload(w, r)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		if uploadTooLarge(err) {
+			return nil, "", "", errDetail(http.StatusRequestEntityTooLarge, tooLarge)
+		}
 		return nil, "", "", errDetail(400, err.Error())
 	}
 	f, fh, err := r.FormFile("file")
@@ -940,7 +982,7 @@ func multipartFile(r *http.Request) (content []byte, filename, contentType strin
 		return nil, "", "", errValidation([]any{validationEntry([]any{"body", "file"}, "Field required", "missing", nil, nil)})
 	}
 	defer f.Close()
-	content, err = io.ReadAll(f)
+	content, err = io.ReadAll(io.LimitReader(f, maxUploadBytes+1))
 	if err != nil {
 		return nil, "", "", errDetail(400, err.Error())
 	}
@@ -948,11 +990,8 @@ func multipartFile(r *http.Request) (content []byte, filename, contentType strin
 }
 
 func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) {
-	content, filename, contentType, ae := multipartFile(r)
-	if ae != nil {
-		writeAPIError(w, ae)
-		return
-	}
+	// The voucher and its owner are checked before the body is parsed, so
+	// a stranger's upload is refused without reading it (review P2-25).
 	snap, ae := s.loadVoucher(r)
 	if ae != nil {
 		writeAPIError(w, ae)
@@ -968,11 +1007,16 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 		writeDetail(w, 400, "VOUCHER_IMMUTABLE: 已過賬憑證不可再附加單據，請以沖銷分錄更正後重開憑證。")
 		return
 	}
+	content, filename, contentType, ae := multipartFile(w, r, "FILE_TOO_LARGE: 單一附件上限 15 MB。")
+	if ae != nil {
+		writeAPIError(w, ae)
+		return
+	}
 	if len(content) == 0 {
 		writeDetail(w, 400, "EMPTY_FILE: 檔案是空的。")
 		return
 	}
-	if len(content) > 15*1024*1024 {
+	if len(content) > maxUploadBytes {
 		writeDetail(w, 413, "FILE_TOO_LARGE: 單一附件上限 15 MB。")
 		return
 	}
@@ -1123,4 +1167,15 @@ func (s *Server) handleReviewJournal(w http.ResponseWriter, r *http.Request) {
 		out["note"] = res.Note
 	}
 	writeJSON(w, 200, out)
+}
+
+// entityReadFailed answers a failed entity read (REQ-0035 review P2-24):
+// an unknown entity is the client's error, any other failure the server's.
+// Neither lets the write continue as if the entity were unlocked.
+func entityReadFailed(w http.ResponseWriter, err error, entityCode string) {
+	if store.KindOf(err) == store.KindEntityNotFound {
+		writeDetail(w, 404, "ENTITY_NOT_FOUND: '"+entityCode+"'")
+		return
+	}
+	internalServerError(w)
 }

@@ -141,3 +141,52 @@ func deref(s *string) string {
 	}
 	return *s
 }
+
+// AssertPostable is the posting gate over the period rules (REQ-0035 review
+// P2-4, owner decision SRC-0033). On top of AssertWritable's lock rule:
+//
+//   - the period must have a stored fiscal_periods row: a month nobody
+//     opened no longer behaves as OPEN, so an entry dated 2099 is refused
+//     instead of opening its own period;
+//   - a SOFT_CLOSE period overlapping the date takes only an adjusting
+//     entry that a person prepared (adjustmentByPerson); ordinary entries
+//     wait for the next open period.
+//
+// Both refusals carry ErrPeriodLocked, so every caller that already refuses
+// a locked period refuses these the same way.
+func AssertPostable(entityCode, periodCode, accountingDate string, periods []Period, adjustmentByPerson bool) (Period, error) {
+	if _, err := PeriodBounds(periodCode); err != nil {
+		return Period{}, err
+	}
+	id := entityCode + ":" + periodCode
+	stored := false
+	for _, p := range periods {
+		if p.PeriodID == id {
+			stored = true
+			break
+		}
+	}
+	if !stored {
+		return Period{}, fail(ErrPeriodLocked, "PERIOD_NOT_OPENED: 期間 "+periodCode+" 尚未建立，不可過賬。請先建立會計期間。")
+	}
+	period, err := AssertWritable(entityCode, periodCode, &accountingDate, periods)
+	if err != nil {
+		return Period{}, err
+	}
+	if adjustmentByPerson {
+		return period, nil
+	}
+	for _, p := range periods {
+		if p.Status == "SOFT_CLOSE" && p.StartDate <= accountingDate && p.EndDate >= accountingDate {
+			return Period{}, fail(ErrPeriodLocked, "PERIOD_SOFT_CLOSED: 期間 "+p.PeriodCode+
+				" 已軟關帳，只接受由人建立的調整分錄。")
+		}
+	}
+	return period, nil
+}
+
+// IsAdjustingLayer reports whether an entry layer is an adjustment: the
+// month-end adjusting and the reclassification layers.
+func IsAdjustingLayer(layer string) bool {
+	return layer == "AJE_MONTH_END" || layer == "RJE_RECLASS"
+}

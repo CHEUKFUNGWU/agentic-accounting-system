@@ -197,3 +197,175 @@ func TestReviewP18WriteCommitsWithItsAuditRow(t *testing.T) {
 		t.Fatalf("OK create_voucher audit rows = %d, want 1: %+v", found, rows)
 	}
 }
+
+// REQ-0035 review P2-18: an agent row that was given a human-only position
+// (outside the CLI's check) never resolves through its API credential.
+func TestReviewP218HumanOnlyPositionNeverResolves(t *testing.T) {
+	_, deps, path := auditHarness(t)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE principals SET position_id = 'CPA_ADVISOR' WHERE principal_key = 'ap-clerk-01'`); err != nil {
+		t.Fatal(err)
+	}
+	if session, err := ResolveToken(context.Background(), deps.Store, bearerOf("ap-clerk-01"), harnessNow()); err == nil {
+		t.Fatalf("an agent holding CPA_ADVISOR resolved: %+v", session.Position.PositionID)
+	}
+}
+
+// REQ-0035 review P2-19: a retried MCP write with the same idempotency_key
+// answers with the first result and writes nothing more; the same key with
+// other arguments is refused; without a key every call writes.
+func TestReviewP219WriteToolsHonourIdempotencyKeys(t *testing.T) {
+	base, deps, path := auditHarness(t)
+	client := mustDial(t, base+RolePath(positions.POSITIONS["AP_CLERK"]), bearerOf("ap-clerk-01"))
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	count := func(q string, arg string) int {
+		var n int
+		if err := db.QueryRow(q, arg).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	voucherArgs := func(memo, key string) map[string]any {
+		a := map[string]any{
+			"accounting_date": "2026-10-12", "memo": memo, "basis": "TEMPLATE",
+			"lines": []any{
+				map[string]any{"account_code": "6100", "debit": "10.0000", "credit": "0.0000"},
+				map[string]any{"account_code": "2110", "debit": "0.0000", "credit": "10.0000"},
+			},
+		}
+		if key != "" {
+			a["idempotency_key"] = key
+		}
+		return a
+	}
+	call := func(name string, args map[string]any) (string, bool) {
+		res, err := client.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return res.Content[0].(*mcp.TextContent).Text, res.IsError
+	}
+	const journals = `SELECT COUNT(*) FROM journal_entries WHERE memo = ?`
+
+	first, isErr := call("create_voucher", voucherArgs("p219 keyed", "retry-1"))
+	if isErr {
+		t.Fatalf("first keyed call: %s", first)
+	}
+	again, isErr := call("create_voucher", voucherArgs("p219 keyed", "retry-1"))
+	if isErr || again != first {
+		t.Fatalf("retried call = %q (error %v), want the first answer %q", again, isErr, first)
+	}
+	if n := count(journals, "p219 keyed"); n != 1 {
+		t.Fatalf("keyed retry wrote %d drafts, want 1", n)
+	}
+	if text, isErr := call("create_voucher", voucherArgs("p219 other", "retry-1")); !isErr || !strings.Contains(text, "IDEMPOTENCY_KEY_REUSED") {
+		t.Fatalf("reused key with other arguments = %q, want IDEMPOTENCY_KEY_REUSED", text)
+	}
+	call("create_voucher", voucherArgs("p219 unkeyed", ""))
+	call("create_voucher", voucherArgs("p219 unkeyed", ""))
+	if n := count(journals, "p219 unkeyed"); n != 2 {
+		t.Fatalf("unkeyed calls wrote %d drafts, want 2", n)
+	}
+
+	exc := map[string]any{"subject": "p219 unsure", "idempotency_key": "exc-1"}
+	e1, _ := call("raise_exception", exc)
+	e2, _ := call("raise_exception", exc)
+	if e1 != e2 {
+		t.Fatalf("retried raise_exception = %q, want %q", e2, e1)
+	}
+	if n := count(`SELECT COUNT(*) FROM exceptions_log WHERE subject = ?`, "p219 unsure"); n != 1 {
+		t.Fatalf("keyed raise_exception opened %d exceptions, want 1", n)
+	}
+	raises := 0
+	for _, r := range auditRows(t, deps) {
+		if r.Tool == "raise_exception" {
+			raises++
+		}
+	}
+	if raises != 2 {
+		t.Fatalf("raise_exception audit rows = %d, want one per call (2)", raises)
+	}
+}
+
+// REQ-0035 review P2-20: a voucher prepared by an agent that is in the
+// principals table but not in the seed catalog (aasd auth create-agent)
+// still reaches its reviewer's queue.
+func TestReviewP220NewAgentsVouchersReachTheReviewQueue(t *testing.T) {
+	base, _, path := auditHarness(t)
+	clerk := mustDial(t, base+RolePath(positions.POSITIONS["AP_CLERK"]), bearerOf("ap-clerk-01"))
+	res, err := clerk.CallTool(context.Background(), &mcp.CallToolParams{Name: "create_voucher", Arguments: map[string]any{
+		"accounting_date": "2026-10-12", "memo": "p220 new agent", "basis": "TEMPLATE",
+		"lines": []any{
+			map[string]any{"account_code": "6100", "debit": "10.0000", "credit": "0.0000"},
+			map[string]any{"account_code": "2110", "debit": "0.0000", "credit": "10.0000"},
+		},
+	}})
+	if err != nil || res.IsError {
+		t.Fatalf("create_voucher: %v %+v", err, res)
+	}
+	var created struct {
+		JournalID string `json:"journal_id"`
+	}
+	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &created); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{
+		`INSERT INTO principals (principal_id, principal_key, display_name, position_id, is_human, status,
+			max_auto_approve_func_amount, min_confidence_threshold, created_at)
+			VALUES ('P-NEW-AP', 'ap-bot-new', 'New AP bot', 'AP_CLERK', 0, 'ACTIVE', '0', '0.8', 1790000000)`,
+		`UPDATE journal_entries SET status = 'PENDING_CHECKER', created_by_principal_key = 'ap-bot-new',
+			created_by_principal_id = 'P-NEW-AP' WHERE journal_id = '` + created.JournalID + `'`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	manager := mustDial(t, base+RolePath(positions.POSITIONS["FINANCE_MANAGER"]), bearerOf("finance-manager-01"))
+	queue, err := manager.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_pending_reviews", Arguments: map[string]any{}})
+	if err != nil || queue.IsError {
+		t.Fatalf("get_pending_reviews: %v %+v", err, queue)
+	}
+	if text := queue.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, created.JournalID) {
+		t.Fatalf("the new agent's voucher is missing from the review queue: %s", text)
+	}
+}
+
+// REQ-0035 review P2-21: arguments are checked against the served schema.
+// A wrong type no longer turns into the default, and a missing required
+// argument is refused before the tool runs.
+func TestReviewP221ArgumentsMeetTheSchema(t *testing.T) {
+	base, _, _ := auditHarness(t)
+	client := mustDial(t, base+RolePath(positions.POSITIONS["AP_CLERK"]), bearerOf("ap-clerk-01"))
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"list_accounts", map[string]any{"entity_code": 123}, "entity_code: must be string"},
+		{"create_voucher", map[string]any{"memo": "x", "basis": "TEMPLATE", "lines": []any{}}, "accounting_date: required"},
+		{"create_voucher", map[string]any{"accounting_date": "2026-10-12", "memo": "x", "basis": "TEMPLATE", "lines": "6100"}, "lines: must be array"},
+		{"raise_exception", map[string]any{"subject": nil}, "subject: required"},
+	} {
+		res, err := client.CallTool(context.Background(), &mcp.CallToolParams{Name: tc.tool, Arguments: tc.args})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.tool, err)
+		}
+		text := res.Content[0].(*mcp.TextContent).Text
+		if !res.IsError || !strings.Contains(text, "INVALID_ARGUMENTS") || !strings.Contains(text, tc.want) {
+			t.Errorf("%s %v = %q, want INVALID_ARGUMENTS naming %q", tc.tool, tc.args, text, tc.want)
+		}
+	}
+}

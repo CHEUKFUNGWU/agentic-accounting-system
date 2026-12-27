@@ -222,13 +222,39 @@ func (s *Store) ClaimDueDeliveries(ctx context.Context, now string, leaseSeconds
 		if len(ids) == 0 {
 			return nil
 		}
+		// A claim counts as an attempt (REQ-0035 review P2-16): a worker that
+		// crashed holding the lease still used one, so a delivery that keeps
+		// crashing reaches FAILED instead of being retried forever.
+		var claimed []string
 		for _, id := range ids {
-			if _, err := tx.exec(`UPDATE outbox_deliveries SET next_attempt_at = ?
+			var attempts int
+			var eventID string
+			if err := tx.queryRow(`SELECT attempts, event_id FROM outbox_deliveries WHERE delivery_id = ?`, id).Scan(&attempts, &eventID); err != nil {
+				return fmt.Errorf("sqlite: claim read: %w", err)
+			}
+			if attempts >= deliveryAttemptsBeforeFailure {
+				if _, err := tx.exec(`UPDATE outbox_deliveries SET status = 'FAILED',
+					last_error = 'lease expired after the last attempt' WHERE delivery_id = ? AND status = 'PENDING'`, id); err != nil {
+					return fmt.Errorf("sqlite: claim exhaust: %w", err)
+				}
+				if err := recomputeEventStatusTx(tx, eventID); err != nil {
+					return err
+				}
+				continue
+			}
+			if _, err := tx.exec(`UPDATE outbox_deliveries SET next_attempt_at = ?, attempts = attempts + 1
 				WHERE delivery_id = ? AND status = 'PENDING'`, leaseTS, id); err != nil {
 				return fmt.Errorf("sqlite: claim lease: %w", err)
 			}
+			claimed = append(claimed, id)
 		}
-		out, err = loadDeliveriesTx(tx, ids)
+		if len(claimed) == 0 {
+			return nil
+		}
+		out, err = loadDeliveriesTx(tx, claimed)
+		for i := range out {
+			out[i].Lease = leaseTS
+		}
 		return err
 	})
 	if err != nil {
@@ -283,7 +309,7 @@ func loadDeliveriesTx(tx *writeTx, ids []string) ([]store.Delivery, error) {
 // re-claimed and settled by another worker) changes nothing: without this
 // guard a late failure would re-queue an already DISPATCHED delivery and
 // dispatch the event twice. An unknown delivery is DELIVERY_NOT_FOUND.
-func (s *Store) RecordDelivery(ctx context.Context, deliveryID string, ok bool, errText string, at string, nextAttemptAt string) error {
+func (s *Store) RecordDelivery(ctx context.Context, deliveryID, lease string, ok bool, errText string, at string, nextAttemptAt string) error {
 	atTS, err := toTS(at)
 	if err != nil {
 		return fmt.Errorf("sqlite: delivery at: %w", err)
@@ -297,21 +323,27 @@ func (s *Store) RecordDelivery(ctx context.Context, deliveryID string, ok bool, 
 			return fmt.Errorf("sqlite: delivery next_attempt_at: %w", err)
 		}
 	}
+	// An empty lease matches no claim (NULL never equals a timestamp).
+	var leaseArg any
+	if lease != "" {
+		leaseArg = lease
+	}
 	return withWrite(ctx, s, func(tx *writeTx) error {
 		var res sql.Result
 		var err error
 		if ok {
 			res, err = tx.exec(`UPDATE outbox_deliveries SET status = 'DISPATCHED',
-				delivered_at = ?, last_error = '' WHERE delivery_id = ? AND status = 'PENDING'`, atTS, deliveryID)
+				delivered_at = ?, last_error = '' WHERE delivery_id = ? AND status = 'PENDING' AND next_attempt_at = ?`, atTS, deliveryID, leaseArg)
 			if err != nil {
 				return fmt.Errorf("sqlite: delivery dispatch: %w", err)
 			}
 		} else {
-			res, err = tx.exec(`UPDATE outbox_deliveries SET attempts = attempts + 1,
-				status = CASE WHEN attempts + 1 >= ? THEN 'FAILED' ELSE 'PENDING' END,
+			// The claim already counted the attempt.
+			res, err = tx.exec(`UPDATE outbox_deliveries SET
+				status = CASE WHEN attempts >= ? THEN 'FAILED' ELSE 'PENDING' END,
 				next_attempt_at = ?, last_error = ?
-				WHERE delivery_id = ? AND status = 'PENDING'`,
-				deliveryAttemptsBeforeFailure, nextTS, store.ClipRunes(errText, 500), deliveryID)
+				WHERE delivery_id = ? AND status = 'PENDING' AND next_attempt_at = ?`,
+				deliveryAttemptsBeforeFailure, nextTS, store.ClipRunes(errText, 500), deliveryID, leaseArg)
 			if err != nil {
 				return fmt.Errorf("sqlite: delivery retry: %w", err)
 			}
@@ -329,7 +361,7 @@ func (s *Store) RecordDelivery(ctx context.Context, deliveryID string, ok bool, 
 			return fmt.Errorf("sqlite: delivery lookup: %w", err)
 		}
 		if n != 1 {
-			return nil // no longer PENDING: a superseded lease, nothing to record
+			return nil // no longer PENDING, or re-claimed under a newer lease: nothing to record
 		}
 		return recomputeEventStatusTx(tx, eventID)
 	})

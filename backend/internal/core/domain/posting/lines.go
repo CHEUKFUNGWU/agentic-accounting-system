@@ -60,7 +60,14 @@ type Row struct {
 // ProjectRows exposes the line projection for store adapters seeding
 // migration vouchers without passing through the posting chain.
 func ProjectRows(j Journal, chart []ledger.Account, periodCode, entryLayer string) ([]Row, error) {
-	return projectRows(j, chart, periodCode, entryLayer)
+	rows, err := projectRows(j, chart, periodCode, entryLayer)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkRowInvariants(j, rows); err != nil {
+		return nil, err
+	}
+	return rows, nil
 }
 
 func projectRows(j Journal, chart []ledger.Account, periodCode, entryLayer string) ([]Row, error) {

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/domain/posting"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -823,6 +824,17 @@ func (s *Store) ClaimDocumentForProposal(ctx context.Context, cmd store.ClaimDoc
 						Message: "Canonical document is not NEW."}
 				}
 			}
+		}
+		// The draft must belong to the claimed document's entity and enter
+		// the workflow unsealed (REQ-0035 review P3-1).
+		var draftEntity string
+		_ = json.Unmarshal(cmd.Draft["entity_code"], &draftEntity)
+		if draftEntity != cmd.EntityCode {
+			return &store.Error{Kind: store.KindVoucherCreateConflict,
+				Message: "The draft's entity is not the document's entity."}
+		}
+		if _, err := posting.PlanSave(nil, cmd.Draft); err != nil {
+			return err
 		}
 		doc, err := store.JournalDocFromSnapshot(cmd.Draft)
 		if err != nil {

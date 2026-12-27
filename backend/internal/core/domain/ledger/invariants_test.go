@@ -222,9 +222,11 @@ func TestMalformedLegacyRecordRejectedNotOmitted(t *testing.T) {
 
 // TestCarryForwardOpeningsAreThePrecedingLines pins carry-forward
 // correctness: the next period's opening is the sum of every line dated
-// before it (reference values from fixtures/ledger/close_ok_2026_12.json),
-// and a balanced book carries forward a grand total of exactly zero.
-// Zero-opening accounts produce no carried row.
+// before it, except that closing December starts a new fiscal year, so the
+// profit and loss accounts carry nothing and their net lands in the equity
+// account (REQ-0035 review P2-5; this chart has no 3200, so 3100 takes it).
+// A balanced book carries forward a grand total of exactly zero, and
+// zero-opening accounts produce no carried row.
 func TestCarryForwardOpeningsAreThePrecedingLines(t *testing.T) {
 	periods := []Period{
 		{PeriodID: "DEMO:2026-12", EntityCode: "DEMO", PeriodCode: "2026-12",
@@ -241,17 +243,14 @@ func TestCarryForwardOpeningsAreThePrecedingLines(t *testing.T) {
 	for _, row := range result.CarriedForward {
 		byCode[row.AccountCode] = row.Opening.String()
 	}
-	// Reference values (close_ok_2026_12.json). 1650 has a zero opening and
-	// is therefore absent.
+	// 1650 and the profit and loss accounts have zero openings in 2027 and
+	// are therefore absent.
 	want := map[string]string{
 		"1000": "5247.5000", // 100 + 5000 + 300 - 12.5 - 80 - 60
 		"1210": "250.0000",
 		"1490": "12.5000",
 		"2190": "-45.2500",
-		"3100": "-5000.0000",
-		"4100": "-650.0000", // -(100 + 300 + 250)
-		"5100": "80.0000",
-		"6100": "105.2500", // 45.25 + 60
+		"3100": "-5464.7500", // -5000 + the year's net: -650 + 80 + 105.25
 	}
 	for code, opening := range want {
 		if byCode[code] != opening {
@@ -309,5 +308,37 @@ func TestContraAccountQuirksPinned(t *testing.T) {
 	display, err = b.DisplayBalance()
 	if err != nil || display.String() != "100.0000" {
 		t.Errorf("credit display_balance = %q, %v; want 100.0000", display.String(), err)
+	}
+}
+
+// TestReviewP25ProfitAndLossRollsIntoRetainedEarnings: December 2025's
+// revenue of 100 is not 2026 revenue. In 2026 the revenue account opens at
+// zero and the retained earnings account opens with the prior year's net,
+// so total equity is unchanged (REQ-0035 review P2-5).
+func TestReviewP25ProfitAndLossRollsIntoRetainedEarnings(t *testing.T) {
+	chart := append(invariantsChart(), Account{AccountID: "DEMO:3200", AccountCode: RetainedEarningsCode,
+		AccountName: "保留盈餘", AccountType: "EQUITY", NormalBalance: "CREDIT", FSCategory: "EQUITY",
+		StatementRef: "TB", CashFlowActivity: "NON_CASH", IsActive: true})
+	balances, err := DeriveBalances(chart, invariantsLines(), "DEMO", "2026-10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := BalancesByCode(balances)
+	if got := by["4100"].Opening.String(); got != "0.0000" {
+		t.Errorf("2026 revenue opening = %s, want 0.0000", got)
+	}
+	if got := by["3200"].Opening.String(); got != "-100.0000" {
+		t.Errorf("retained earnings opening = %s, want -100.0000 (the 2025 revenue)", got)
+	}
+	if got := by["3100"].Opening.String(); got != "-5000.0000" {
+		t.Errorf("capital opening = %s, want -5000.0000", got)
+	}
+	// December 2025 itself still reads its own year.
+	dec, err := DeriveBalances(chart, invariantsLines(), "DEMO", "2025-12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := BalancesByCode(dec)["4100"].OpDebit.Add(BalancesByCode(dec)["4100"].OpCredit).String(); got != "100.0000" {
+		t.Errorf("December 2025 revenue movement = %s, want 100.0000", got)
 	}
 }

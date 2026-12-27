@@ -716,3 +716,50 @@ func testP5PrincipalAdmin(t *testing.T, newStore func(t *testing.T) store.Store)
 		seen[e.EventID] = true
 	}
 }
+
+// testResetPasswordIsOneTransaction (REQ-0035 review P2-28): reset-password
+// changes the password, revokes the sessions and records the event
+// together; when the event cannot be written nothing else changes.
+func testResetPasswordIsOneTransaction(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, _ := open(t, newStore)
+	const now = int64(1_790_000_000)
+	humanID, err := st.ProvisionPrincipal(ctx, store.ProvisionPrincipalCommand{
+		Principal: store.Principal{PrincipalKey: "rp-human", DisplayName: "Reset Human",
+			PositionID: "AUDITOR_READONLY", IsHuman: true, CreatedAt: now},
+		PasswordHash: p5HashV1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := store.AuthSession{SessionID: store.TokenDigest("rp-s"), PrincipalID: humanID,
+		CSRFHash: store.TokenDigest("csrf:rp-s"), CreatedAt: now, ExpiresAt: now + 3600}
+	if _, err := st.CompleteLogin(ctx, store.CompleteLoginCommand{PeerBucket: store.TokenDigest("ip:rp"),
+		UserBucket: store.TokenDigest("user:rp"), Session: session}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AppendAuthEvent(ctx, store.AuthEvent{EventID: "rp-event", Event: "NOTE", PrincipalKey: "rp-human", OccurredAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	// The event's ID is taken, so its insert fails and the reset rolls back.
+	err = st.ResetPassword(ctx, store.ResetPasswordCommand{PrincipalID: humanID, PasswordHash: p5HashV2, At: now + 10,
+		Event: store.AuthEvent{EventID: "rp-event", Event: "PASSWORD_RESET", PrincipalKey: "rp-human", OccurredAt: now + 10}})
+	if err == nil {
+		t.Fatal("reset with an unwritable event succeeded")
+	}
+	if hash, _ := st.PrincipalSecret(ctx, humanID); hash != p5HashV1 {
+		t.Fatalf("password changed although the event failed")
+	}
+	if s, err := st.SessionByDigest(ctx, store.TokenDigest("rp-s")); err != nil || s.RevokedAt != nil {
+		t.Fatalf("session revoked although the event failed: %+v %v", s, err)
+	}
+	if err := st.ResetPassword(ctx, store.ResetPasswordCommand{PrincipalID: humanID, PasswordHash: p5HashV2, At: now + 20,
+		Event: store.AuthEvent{Event: "PASSWORD_RESET", PrincipalKey: "rp-human", OccurredAt: now + 20}}); err != nil {
+		t.Fatalf("reset: %v", err)
+	}
+	if hash, _ := st.PrincipalSecret(ctx, humanID); hash != p5HashV2 {
+		t.Fatal("password not changed")
+	}
+	if s, err := st.SessionByDigest(ctx, store.TokenDigest("rp-s")); err != nil || s.RevokedAt == nil || *s.RevokedAt != now+20 {
+		t.Fatalf("session after reset = %+v %v, want revoked", s, err)
+	}
+}

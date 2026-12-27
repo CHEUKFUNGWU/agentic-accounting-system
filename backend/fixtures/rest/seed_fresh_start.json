@@ -333,8 +333,8 @@
    "name": "system overview",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "agent_principals": {
@@ -485,10 +485,8 @@
      "AR_CLERK": "/mcp/ar-clerk/",
      "AUDITOR_READONLY": "/mcp/auditor-readonly/",
      "CASHIER": "/mcp/cashier/",
-     "CPA_ADVISOR": "/mcp/cpa-advisor/",
      "FA_CLERK": "/mcp/fa-clerk/",
      "FINANCE_MANAGER": "/mcp/finance-manager/",
-     "FOUNDER_DIRECTOR": "/mcp/founder-director/",
      "GL_ACCOUNTANT": "/mcp/gl-accountant/",
      "TAX_CLERK": "/mcp/tax-clerk/"
     },
@@ -672,8 +670,8 @@
    "name": "accounts AU-OPC-01",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "accounts": [
@@ -760,6 +758,16 @@
      {
       "account_code": "3100",
       "account_name": "Share Capital / Owner's Capital & Opening Surplus (實收資本及期初留存)",
+      "account_type": "EQUITY",
+      "fs_category": "EQUITY",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "statement_ref": "EQ"
+     },
+     {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
       "account_type": "EQUITY",
       "fs_category": "EQUITY",
       "is_active": true,
@@ -824,8 +832,8 @@
    "name": "accounts CN-OPC-01",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "accounts": [
@@ -912,6 +920,16 @@
      {
       "account_code": "3100",
       "account_name": "Share Capital / Owner's Capital & Opening Surplus (實收資本及期初留存)",
+      "account_type": "EQUITY",
+      "fs_category": "EQUITY",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "statement_ref": "EQ"
+     },
+     {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
       "account_type": "EQUITY",
       "fs_category": "EQUITY",
       "is_active": true,
@@ -976,8 +994,8 @@
    "name": "accounts HK-SME-01",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "accounts": [
@@ -1064,6 +1082,16 @@
      {
       "account_code": "3100",
       "account_name": "Share Capital / Owner's Capital & Opening Surplus (實收資本及期初留存)",
+      "account_type": "EQUITY",
+      "fs_category": "EQUITY",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "statement_ref": "EQ"
+     },
+     {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
       "account_type": "EQUITY",
       "fs_category": "EQUITY",
       "is_active": true,
@@ -1128,8 +1156,8 @@
    "name": "accounts SG-OPC-01",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "accounts": [
@@ -1216,6 +1244,16 @@
      {
       "account_code": "3100",
       "account_name": "Share Capital / Owner's Capital & Opening Surplus (實收資本及期初留存)",
+      "account_type": "EQUITY",
+      "fs_category": "EQUITY",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "statement_ref": "EQ"
+     },
+     {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
       "account_type": "EQUITY",
       "fs_category": "EQUITY",
       "is_active": true,
@@ -1280,8 +1318,8 @@
    "name": "accounts US-SOLE-01",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "accounts": [
@@ -1368,6 +1406,16 @@
      {
       "account_code": "3100",
       "account_name": "Share Capital / Owner's Capital & Opening Surplus (實收資本及期初留存)",
+      "account_type": "EQUITY",
+      "fs_category": "EQUITY",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "statement_ref": "EQ"
+     },
+     {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
       "account_type": "EQUITY",
       "fs_category": "EQUITY",
       "is_active": true,
@@ -1432,8 +1480,8 @@
    "name": "accounts EU-OPC-01",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "accounts": [
@@ -1528,6 +1576,16 @@
       "statement_ref": "EQ"
      },
      {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "fs_category": "EQUITY",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "statement_ref": "EQ"
+     },
+     {
       "account_code": "4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
       "account_type": "REVENUE",
@@ -1584,8 +1642,8 @@
    "name": "chart-of-accounts AU-OPC-01",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "accounts": [
@@ -1725,6 +1783,21 @@
       "tax_code_default": null
      },
      {
+      "account_code": "3200",
+      "account_id": "AU-OPC-01:3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "allow_manual_je": true,
+      "cash_flow_activity": "NON_CASH",
+      "fs_category": "EQUITY",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "parent_account_id": null,
+      "statement_ref": "EQ",
+      "tax_code_default": null
+     },
+     {
       "account_code": "4100",
       "account_id": "AU-OPC-01:4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
@@ -1806,8 +1879,8 @@
    "name": "chart-of-accounts CN-OPC-01",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "accounts": [
@@ -1947,6 +2020,21 @@
       "tax_code_default": null
      },
      {
+      "account_code": "3200",
+      "account_id": "CN-OPC-01:3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "allow_manual_je": true,
+      "cash_flow_activity": "NON_CASH",
+      "fs_category": "EQUITY",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "parent_account_id": null,
+      "statement_ref": "EQ",
+      "tax_code_default": null
+     },
+     {
       "account_code": "4100",
       "account_id": "CN-OPC-01:4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
@@ -2028,8 +2116,8 @@
    "name": "chart-of-accounts HK-SME-01",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "accounts": [
@@ -2169,6 +2257,21 @@
       "tax_code_default": null
      },
      {
+      "account_code": "3200",
+      "account_id": "HK-SME-01:3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "allow_manual_je": true,
+      "cash_flow_activity": "NON_CASH",
+      "fs_category": "EQUITY",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "parent_account_id": null,
+      "statement_ref": "EQ",
+      "tax_code_default": null
+     },
+     {
       "account_code": "4100",
       "account_id": "HK-SME-01:4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
@@ -2250,8 +2353,8 @@
    "name": "chart-of-accounts SG-OPC-01",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "accounts": [
@@ -2391,6 +2494,21 @@
       "tax_code_default": null
      },
      {
+      "account_code": "3200",
+      "account_id": "SG-OPC-01:3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "allow_manual_je": true,
+      "cash_flow_activity": "NON_CASH",
+      "fs_category": "EQUITY",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "parent_account_id": null,
+      "statement_ref": "EQ",
+      "tax_code_default": null
+     },
+     {
       "account_code": "4100",
       "account_id": "SG-OPC-01:4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
@@ -2472,8 +2590,8 @@
    "name": "chart-of-accounts US-SOLE-01",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "accounts": [
@@ -2613,6 +2731,21 @@
       "tax_code_default": null
      },
      {
+      "account_code": "3200",
+      "account_id": "US-SOLE-01:3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "allow_manual_je": true,
+      "cash_flow_activity": "NON_CASH",
+      "fs_category": "EQUITY",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "parent_account_id": null,
+      "statement_ref": "EQ",
+      "tax_code_default": null
+     },
+     {
       "account_code": "4100",
       "account_id": "US-SOLE-01:4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
@@ -2694,8 +2827,8 @@
    "name": "chart-of-accounts EU-OPC-01",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "accounts": [
@@ -2826,6 +2959,21 @@
       "account_type": "EQUITY",
       "allow_manual_je": true,
       "cash_flow_activity": "FINANCING",
+      "fs_category": "EQUITY",
+      "is_active": true,
+      "is_control_account": false,
+      "normal_balance": "CREDIT",
+      "parent_account_id": null,
+      "statement_ref": "EQ",
+      "tax_code_default": null
+     },
+     {
+      "account_code": "3200",
+      "account_id": "EU-OPC-01:3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "allow_manual_je": true,
+      "cash_flow_activity": "NON_CASH",
       "fs_category": "EQUITY",
       "is_active": true,
       "is_control_account": false,
@@ -3692,8 +3840,8 @@
    "name": "trial-balance",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "entity_code": "AU-OPC-01",
@@ -3863,6 +4011,23 @@
       "statement_ref": "EQ"
      },
      {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "0.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "0.0000",
+      "fs_category": "EQUITY",
+      "normal_balance": "CREDIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "EQ"
+     },
+     {
       "account_code": "4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
       "account_type": "REVENUE",
@@ -3954,8 +4119,8 @@
    "name": "trial-balance other entity",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "entity_code": "CN-OPC-01",
@@ -4125,6 +4290,23 @@
       "statement_ref": "EQ"
      },
      {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "0.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "0.0000",
+      "fs_category": "EQUITY",
+      "normal_balance": "CREDIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "EQ"
+     },
+     {
       "account_code": "4100",
       "account_name": "AI Consulting & SaaS Subscription Revenue (主營業務收入)",
       "account_type": "REVENUE",
@@ -4216,8 +4398,8 @@
    "name": "trial-balance prior period",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "entity_code": "AU-OPC-01",
@@ -4383,6 +4565,23 @@
       "opening": "0.0000",
       "opening_side": "DEBIT",
       "period_credit": "100000.0000",
+      "period_debit": "0.0000",
+      "statement_ref": "EQ"
+     },
+     {
+      "account_code": "3200",
+      "account_name": "Retained Earnings (保留盈餘)",
+      "account_type": "EQUITY",
+      "adjustment_credit": "0.0000",
+      "adjustment_debit": "0.0000",
+      "closing": "0.0000",
+      "closing_side": "DEBIT",
+      "display_balance": "0.0000",
+      "fs_category": "EQUITY",
+      "normal_balance": "CREDIT",
+      "opening": "0.0000",
+      "opening_side": "DEBIT",
+      "period_credit": "0.0000",
       "period_debit": "0.0000",
       "statement_ref": "EQ"
      },
@@ -4748,8 +4947,8 @@
    "name": "mcp surfaces",
    "status": 200,
    "headers": {
-    "content-type": "application/json",
-    "cache-control": "no-store"
+    "cache-control": "no-store",
+    "content-type": "application/json"
    },
    "body": {
     "surfaces": [
@@ -4957,54 +5156,6 @@
        "whoami"
       ],
       "url": "/mcp/finance-manager/"
-     },
-     {
-      "account_scope": [],
-      "can_prepare": false,
-      "can_review": true,
-      "position": "CPA_ADVISOR",
-      "principal_key": "cpa-griffin",
-      "title": "外部會計師（帳務督導）",
-      "title_en": "External CPA (bookkeeping oversight)",
-      "tool_count": 12,
-      "tools": [
-       "get_account_ledger",
-       "get_agent_activity",
-       "get_pending_reviews",
-       "get_reporting_pack",
-       "get_unreviewed_agent_entries",
-       "get_voucher",
-       "list_accounts",
-       "list_exceptions",
-       "list_vouchers",
-       "raise_exception",
-       "resolve_exception",
-       "whoami"
-      ],
-      "url": "/mcp/cpa-advisor/"
-     },
-     {
-      "account_scope": [],
-      "can_prepare": false,
-      "can_review": false,
-      "position": "FOUNDER_DIRECTOR",
-      "principal_key": "founder-director-01",
-      "title": "創辦人／董事（人）",
-      "title_en": "Founder / Director (human)",
-      "tool_count": 10,
-      "tools": [
-       "get_account_ledger",
-       "get_agent_activity",
-       "get_reporting_pack",
-       "get_unreviewed_agent_entries",
-       "get_voucher",
-       "list_accounts",
-       "list_exceptions",
-       "list_vouchers",
-       "resolve_exception",
-       "whoami"
-      ],
-      "url": "/mcp/founder-director/"
      },
      {
       "account_scope": [],

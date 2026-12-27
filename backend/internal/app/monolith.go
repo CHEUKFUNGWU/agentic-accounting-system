@@ -173,7 +173,12 @@ func (s *MonolithService) Execute(ctx context.Context, actor WorkspaceActor, act
 	if len(bytes.TrimSpace(receiptsRaw)) > 0 {
 		dec := json.NewDecoder(bytes.NewReader(receiptsRaw))
 		dec.UseNumber()
-		_ = dec.Decode(&receipts)
+		// Unreadable receipts fail closed (REQ-0035 review P2-17): ignoring
+		// them would run a retried command a second time and the next save
+		// would overwrite the receipts with what survived.
+		if err := dec.Decode(&receipts); err != nil {
+			return nil, wsErr("WORKSPACE_RECEIPTS_CORRUPT: The workspace's command receipts cannot be read; commands are refused until they are repaired.", 500)
+		}
 	}
 	digest := workspaceDigest(actor.PrincipalKey, action, payload)
 	if prev, ok := receipts[commandID]; ok {
@@ -220,7 +225,9 @@ func (s *MonolithService) Execute(ctx context.Context, actor WorkspaceActor, act
 	}
 	if !actor.IsHuman {
 		switch action {
-		case "journal.review", "bill.approve", "bill.void", "bill.reject":
+		// close.checklist attests a close step was done: a person's
+		// sign-off, not an agent's (REQ-0035 review P2-7).
+		case "journal.review", "bill.approve", "bill.void", "bill.reject", "close.checklist":
 			return nil, wsErr("HUMAN_REVIEW_REQUIRED", 403)
 		}
 	}
@@ -237,7 +244,16 @@ func (s *MonolithService) Execute(ctx context.Context, actor WorkspaceActor, act
 	if action == "bill.approve" {
 		if payloadID, ok := payload["id"]; ok {
 			if bill, err := findWSValue(state, "payables", payloadID); err == nil {
-				creator := billCreatorFromAudit(state, fmt.Sprint(bill["id"]))
+				creator, _ := bill["createdByPrincipalKey"].(string)
+				if creator == "" {
+					creator = billCreatorFromAudit(state, fmt.Sprint(bill["id"]))
+				}
+				// A bill whose creator is unknown cannot show that its
+				// approver is someone else: refuse rather than skip the
+				// maker-checker check (REQ-0035 review P2-9).
+				if creator == "" {
+					return nil, wsErr("SOD_CREATOR_UNKNOWN: The bill's creator is not recorded, so its approval cannot be separated from it. Void the bill and record it again.", 409)
+				}
 				if creator == actor.PrincipalKey {
 					humans := 0
 					if principals, perr := s.Store.Principals(ctx); perr == nil {
@@ -855,6 +871,9 @@ type controlAllocation struct {
 // validated allocation to an outstanding document for the control-side amount.
 func validateControlAllocations(state map[string]any, lines []any) ([]controlAllocation, error) {
 	var pending []controlAllocation
+	// allocated sums the entry's allocations per document, so two lines
+	// cannot each settle the same open amount (REQ-0035 review P2-2).
+	allocated := map[string]money.Money{}
 	for _, raw := range lines {
 		line, ok := raw.(map[string]any)
 		if !ok {
@@ -908,9 +927,11 @@ func validateControlAllocations(state map[string]any, lines []any) ([]controlAll
 			}
 			amt, _ := wsMoney(r["amount"], false, false)
 			paid, _ := wsMoney(r["paidAmount"], false, false)
-			if amt.Sub(paid).Cmp(amount) < 0 {
+			total := allocated["receivable:"+docID].Add(amount)
+			if amt.Sub(paid).Cmp(total) < 0 {
 				return nil, wsErr("INVALID_ALLOCATION: Receivable " + docID + " has no outstanding balance for this allocation.")
 			}
+			allocated["receivable:"+docID] = total
 			pending = append(pending, controlAllocation{kind: "receivable", id: docID, amount: amount})
 			continue
 		}
@@ -931,6 +952,10 @@ func validateControlAllocations(state map[string]any, lines []any) ([]controlAll
 		if !bAmt.Equal(amount) {
 			return nil, wsErr("INVALID_ALLOCATION: The allocation must equal the bill amount (partial settlements are REQ-0011).")
 		}
+		if _, dup := allocated["payable:"+docID]; dup {
+			return nil, wsErr("INVALID_ALLOCATION: Bill " + docID + " is allocated more than once in this entry.")
+		}
+		allocated["payable:"+docID] = amount
 		pending = append(pending, controlAllocation{kind: "payable", id: docID, amount: amount})
 	}
 	return pending, nil
@@ -1365,20 +1390,19 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 				}
 			}
 			reason := ""
-			byKey := ""
 			if ov != nil {
 				reason, _ = ov["reason"].(string)
 				reason = strings.TrimSpace(reason)
-				byKey, _ = ov["by_principal_key"].(string)
-				if byKey == "" {
-					byKey, _ = ov["byPrincipalKey"].(string)
-				}
 			}
 			if reason == "" {
 				return wsErr("DUPLICATE_BILL: " + fmt.Sprint((*duplicate)["id"]) + " already records vendor '" + vendor +
 					"' with invoice reference '" + ref + "'; supply a recorded override if this is genuinely not a duplicate.")
 			}
-			if byKey == "" && actor != nil {
+			// The deciding principal is the verified actor, never a key the
+			// payload names (REQ-0035 review P2-8). An agent's override is a
+			// proposal a person posts (P1-1), so a person decides it.
+			byKey := ""
+			if actor != nil {
 				byKey = actor.PrincipalKey
 			}
 			if byKey == "" {
@@ -1391,6 +1415,11 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 			"reference": ref, "billDate": billDate, "dueDate": due,
 			"expenseAccountCode": acct["code"], "expenseAccountName": acct["name"],
 			"amount": wsNum(amount), "status": "Pending",
+		}
+		// The bill carries its creator, so bill.approve's maker-checker
+		// check does not depend on the audit trail (REQ-0035 review P2-9).
+		if actor != nil {
+			record["createdByPrincipalKey"] = actor.PrincipalKey
 		}
 		if duplicateOverride != nil {
 			record["duplicateOverride"] = duplicateOverride
@@ -1902,7 +1931,10 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 		period, _ := state["period"].(string)
 		remainingRaw, _ := record["remainingMonths"].(json.Number)
 		remainingMonths, _ := remainingRaw.Int64()
-		if last == period || record["status"] == "Posted Q4" || remainingMonths <= 0 {
+		// One recognition per period while months remain. The "Posted Q4"
+		// status the first run sets no longer blocks every later period
+		// (REQ-0035 review P3-17).
+		if last == period || remainingMonths <= 0 {
 			return wsErr("ALREADY_POSTED: This schedule has no recognition due this period.", 409)
 		}
 		monthly, _ := wsMoney(record["monthlyRecognition"], false, false)
@@ -2135,7 +2167,13 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 				return wsErr("INVALID_PREFERENCE: " + key)
 			}
 		}
+		// A workspace saved without preferences gets the map here instead
+		// of panicking on a nil map (REQ-0035 review P3-17).
 		prefs, _ := state["preferences"].(map[string]any)
+		if prefs == nil {
+			prefs = map[string]any{}
+			state["preferences"] = prefs
+		}
 		for key, value := range p {
 			prefs[key] = value
 		}

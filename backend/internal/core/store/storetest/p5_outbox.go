@@ -289,13 +289,13 @@ func testP5OutboxDeliveryLifecycle(t *testing.T, newStore func(t *testing.T) sto
 	}
 
 	// Delivered: DISPATCHED. The event follows its LAST delivery.
-	if err := st.RecordDelivery(ctx, bySub[p5SubA].DeliveryID, true, "", "2026-10-20T12:00:11+00:00", ""); err != nil {
+	if err := st.RecordDelivery(ctx, bySub[p5SubA].DeliveryID, bySub[p5SubA].Lease, true, "", "2026-10-20T12:00:11+00:00", ""); err != nil {
 		t.Fatalf("record delivery: %v", err)
 	}
 	if got := p5EventRow(t, st, "ev-1").Status; got != store.OutboxPending {
 		t.Fatalf("ev-1 status = %s, want PENDING with one delivery still outstanding", got)
 	}
-	if err := st.RecordDelivery(ctx, bySub[p5SubB].DeliveryID, true, "", "2026-10-20T12:00:12+00:00", ""); err != nil {
+	if err := st.RecordDelivery(ctx, bySub[p5SubB].DeliveryID, bySub[p5SubB].Lease, true, "", "2026-10-20T12:00:12+00:00", ""); err != nil {
 		t.Fatalf("record delivery: %v", err)
 	}
 	if got := p5EventRow(t, st, "ev-1").Status; got != store.OutboxDispatched {
@@ -307,7 +307,7 @@ func testP5OutboxDeliveryLifecycle(t *testing.T, newStore func(t *testing.T) sto
 
 	// A report on a delivery that is no longer PENDING (a superseded lease)
 	// is a no-op: a settled delivery is never re-queued.
-	if err := st.RecordDelivery(ctx, bySub[p5SubA].DeliveryID, false, "late failure",
+	if err := st.RecordDelivery(ctx, bySub[p5SubA].DeliveryID, bySub[p5SubA].Lease, false, "late failure",
 		"2026-10-20T12:00:13+00:00", "2026-10-20T12:00:30+00:00"); err != nil {
 		t.Fatalf("late failure on a settled delivery: %v, want a no-op", err)
 	}
@@ -336,7 +336,7 @@ func testP5OutboxDeliveryLifecycle(t *testing.T, newStore func(t *testing.T) sto
 			t.Fatalf("attempt %d: subscription %s not claimed (%d rows)", attempt, p5SubA, len(claimed))
 		}
 		next := p5Plus(t, base, int64(attempt)*10)
-		if err := st.RecordDelivery(ctx, row.DeliveryID, false, strings.Repeat("錯", 600), now, next); err != nil {
+		if err := st.RecordDelivery(ctx, row.DeliveryID, row.Lease, false, strings.Repeat("錯", 600), now, next); err != nil {
 			t.Fatalf("attempt %d: record failure: %v", attempt, err)
 		}
 		want := store.OutboxPending
@@ -353,7 +353,7 @@ func testP5OutboxDeliveryLifecycle(t *testing.T, newStore func(t *testing.T) sto
 	if len(late) != 1 || late[0].SubscriptionID != p5SubB || late[0].EventID != "ev-3" {
 		t.Fatalf("claim for %s = %+v, want exactly ev-3's delivery", p5SubB, late)
 	}
-	if err := st.RecordDelivery(ctx, late[0].DeliveryID, true, "", p5Plus(t, base, 101), ""); err != nil {
+	if err := st.RecordDelivery(ctx, late[0].DeliveryID, late[0].Lease, true, "", p5Plus(t, base, 101), ""); err != nil {
 		t.Fatalf("record delivery: %v", err)
 	}
 	if got := p5EventRow(t, st, "ev-3").Status; got != store.OutboxFailed {
@@ -542,10 +542,10 @@ func testP5OutboxArguments(t *testing.T, newStore func(t *testing.T) store.Store
 	if events, err := st.RecentOutboxEvents(ctx, 10); err != nil || events == nil || len(events) != 0 {
 		t.Fatalf("events on a fresh store = %v (err %v), want an empty list", events, err)
 	}
-	if err := st.RecordDelivery(ctx, "no-such-delivery", true, "", at, ""); store.KindOf(err) != store.KindDeliveryNotFound {
+	if err := st.RecordDelivery(ctx, "no-such-delivery", "", true, "", at, ""); store.KindOf(err) != store.KindDeliveryNotFound {
 		t.Fatalf("record on an unknown delivery: %v, want DELIVERY_NOT_FOUND", err)
 	}
-	if err := st.RecordDelivery(ctx, "no-such-delivery", false, "boom", at, ""); err == nil {
+	if err := st.RecordDelivery(ctx, "no-such-delivery", "", false, "boom", at, ""); err == nil {
 		t.Fatal("a failed delivery with no next_attempt_at was recorded")
 	}
 	if _, err := st.ClaimDueDeliveries(ctx, at, 0, 10); err == nil {
@@ -797,7 +797,9 @@ func AssertOutboxFailsClosed(t *testing.T, st store.Store, seedEntity func() err
 	}
 
 	// Commands that enlist nothing keep working on the older schema.
-	if err := st.SetReportingStatus(ctx, "E1", "REVIEWED_AND_LOCKED", nil); err != nil {
+	// A status other than the sign-off lock: a locked entity refuses
+	// postings (REQ-0035 review P2-14), and the postings below must run.
+	if err := st.SetReportingStatus(ctx, "E1", "IN_REVIEW", nil); err != nil {
 		t.Fatalf("a status change without an event on a pre-0009 database: %v", err)
 	}
 	if _, err := st.SaveJournal(ctx, store.SaveJournalCommand{
@@ -817,7 +819,7 @@ func AssertOutboxFailsClosed(t *testing.T, st store.Store, seedEntity func() err
 	if err := st.SetReportingStatus(ctx, "E1", "READY", &statusEvent); !missing(err) {
 		t.Fatalf("a status change with an event on a pre-0009 database: %v, want ErrOutboxTablesMissing", err)
 	}
-	if e, err := st.Entity(ctx, "E1"); err != nil || e.ReportingStatus != "REVIEWED_AND_LOCKED" {
+	if e, err := st.Entity(ctx, "E1"); err != nil || e.ReportingStatus != "IN_REVIEW" {
 		t.Fatalf("a refused status change wrote the status: %+v (err %v)", e, err)
 	}
 	if _, err := st.SaveJournal(ctx, store.SaveJournalCommand{
@@ -868,5 +870,59 @@ func AssertOutboxFailsClosed(t *testing.T, st store.Store, seedEntity func() err
 		if e.EventType != wantTypes[i] || (wantIDs[i] != "" && e.EventID != wantIDs[i]) || e.Status != store.OutboxPending {
 			t.Fatalf("event %d = %+v, want %s %s", i, e, wantTypes[i], wantIDs[i])
 		}
+	}
+}
+
+// testP5OutboxLeaseFencing: an outcome counts only under the lease that
+// claimed it, so a worker whose lease expired and was re-claimed cannot
+// overwrite the newer claim; and every claim counts as an attempt, so a
+// delivery whose worker keeps crashing reaches FAILED (REQ-0035 review
+// P2-16).
+func testP5OutboxLeaseFencing(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, hooks := open(t, newStore)
+	mustSeed(t, hooks, "E1")
+	at := "2026-10-20T12:00:00+00:00"
+	p5Emit(t, st, "ev-f", "journal.posted", at)
+	if n, err := st.EnsureDeliveries(ctx, []store.DeliveryTarget{{SubscriptionID: p5SubA, EventType: "journal.posted"}}); err != nil || n != 1 {
+		t.Fatalf("ensure = %d (%v), want 1", n, err)
+	}
+	first := p5BySub(p5Claim(t, st, at, 60, 10), p5SubA)
+	if first == nil {
+		t.Fatal("first claim took nothing")
+	}
+	// The first worker stalls past its lease; a second worker claims.
+	second := p5BySub(p5Claim(t, st, p5Plus(t, at, 61), 60, 10), p5SubA)
+	if second == nil || second.Lease == first.Lease {
+		t.Fatalf("re-claim after the lease = %+v, want a new lease", second)
+	}
+	// The stale worker's failure report changes nothing.
+	if err := st.RecordDelivery(ctx, first.DeliveryID, first.Lease, false, "stale", p5Plus(t, at, 62), p5Plus(t, at, 70)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordDelivery(ctx, second.DeliveryID, second.Lease, true, "", p5Plus(t, at, 63), ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := p5EventRow(t, st, "ev-f").Status; got != store.OutboxDispatched {
+		t.Fatalf("event after the current lease's success = %s, want DISPATCHED", got)
+	}
+
+	// A worker that crashes on every claim: five claims, then FAILED.
+	p5Emit(t, st, "ev-c", "journal.posted", at)
+	if _, err := st.EnsureDeliveries(ctx, []store.DeliveryTarget{{SubscriptionID: p5SubA, EventType: "journal.posted"}}); err != nil {
+		t.Fatal(err)
+	}
+	now := p5Plus(t, at, 1000)
+	for claim := 1; claim <= 5; claim++ {
+		if p5BySub(p5Claim(t, st, now, 60, 10), p5SubA) == nil {
+			t.Fatalf("claim %d took nothing", claim)
+		}
+		now = p5Plus(t, now, 61)
+	}
+	if got := p5Claim(t, st, now, 60, 10); len(got) != 0 {
+		t.Fatalf("sixth claim = %d rows, want none: the delivery used its five attempts", len(got))
+	}
+	if got := p5EventRow(t, st, "ev-c").Status; got != store.OutboxFailed {
+		t.Fatalf("event after five crashed attempts = %s, want FAILED", got)
 	}
 }

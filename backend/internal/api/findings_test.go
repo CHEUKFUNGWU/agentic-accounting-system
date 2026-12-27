@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -26,6 +27,13 @@ func findingServer(t *testing.T, principals []testPrincipal) (string, func(conte
 
 func doJSON(t *testing.T, method, url, bearer, cookie string, body any) (*http.Response, map[string]any) {
 	t.Helper()
+	return doJSONKey(t, method, url, bearer, cookie, "", body)
+}
+
+// doJSONKey is doJSON with an Idempotency-Key header when key is set
+// (REQ-0035 review P2-13).
+func doJSONKey(t *testing.T, method, url, bearer, cookie, key string, body any) (*http.Response, map[string]any) {
+	t.Helper()
 	var rdr io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -46,6 +54,9 @@ func doJSON(t *testing.T, method, url, bearer, cookie string, body any) (*http.R
 	}
 	if cookie != "" {
 		req.Header.Set("Cookie", cookie)
+	}
+	if key != "" {
+		req.Header.Set("Idempotency-Key", key)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -113,11 +124,12 @@ func TestBL28IngressReplayIsIdempotent(t *testing.T) {
 	if err := json.Unmarshal([]byte(splitBody), &split); err != nil {
 		t.Fatal(err)
 	}
-	first, out1 := doJSON(t, http.MethodPost, base+"/api/v1/webhooks/personal-expense-split", token, "", split)
+	split["evidence_uri"] = uploadedReceipt(t, base, token)
+	first, out1 := doJSONKey(t, http.MethodPost, base+"/api/v1/webhooks/personal-expense-split", token, "", "split-bl28", split)
 	if first.StatusCode != 200 {
 		t.Fatalf("first split status = %d: %v", first.StatusCode, out1)
 	}
-	second, out2 := doJSON(t, http.MethodPost, base+"/api/v1/webhooks/personal-expense-split", token, "", split)
+	second, out2 := doJSONKey(t, http.MethodPost, base+"/api/v1/webhooks/personal-expense-split", token, "", "split-bl28", split)
 	if second.StatusCode != 200 {
 		t.Fatalf("same split replay status = %d: %v", second.StatusCode, out2)
 	}
@@ -128,8 +140,8 @@ func TestBL28IngressReplayIsIdempotent(t *testing.T) {
 	}
 	aje := map[string]any{"entity_code": "AU-OPC-01", "debit_account_code": "6100", "credit_account_code": "2110",
 		"amount": "1500.0000", "memo": "Accrued external CPA review fee", "statement_ref": "AP"}
-	a1, ao1 := doJSON(t, http.MethodPost, base+"/api/v1/reporting/aje", token, "", aje)
-	a2, ao2 := doJSON(t, http.MethodPost, base+"/api/v1/reporting/aje", token, "", aje)
+	a1, ao1 := doJSONKey(t, http.MethodPost, base+"/api/v1/reporting/aje", token, "", "aje-bl28", aje)
+	a2, ao2 := doJSONKey(t, http.MethodPost, base+"/api/v1/reporting/aje", token, "", "aje-bl28", aje)
 	if a1.StatusCode != 200 || a2.StatusCode != 200 {
 		t.Fatalf("AJE statuses = %d/%d: %v %v", a1.StatusCode, a2.StatusCode, ao1, ao2)
 	}
@@ -148,8 +160,9 @@ func TestBL28IngressReplayIsIdempotent(t *testing.T) {
 		t.Fatalf("pending_count = %v, want 2 (duplicate ingress was replayed, not re-executed)", pending["pending_count"])
 	}
 	// The REST voucher create command is idempotent on the same
-	// principal/entity/payload too: a timeout retry resolves to the first
-	// draft instead of minting a second postable voucher.
+	// principal/entity/Idempotency-Key too (REQ-0035 review P2-13): a
+	// timeout retry resolves to the first draft instead of minting a second
+	// postable voucher.
 	draft := map[string]any{
 		"entity_code": "AU-OPC-01", "period": "2026-10", "accounting_date": "2026-10-18", "memo": "REST replay",
 		"lines": []any{
@@ -157,8 +170,8 @@ func TestBL28IngressReplayIsIdempotent(t *testing.T) {
 			map[string]any{"account_code": "1420", "debit": "0.0000", "credit": "200.0000"},
 		},
 	}
-	vr1, vo1 := doJSON(t, http.MethodPost, base+"/api/v1/vouchers", token, "", draft)
-	vr2, vo2 := doJSON(t, http.MethodPost, base+"/api/v1/vouchers", token, "", draft)
+	vr1, vo1 := doJSONKey(t, http.MethodPost, base+"/api/v1/vouchers", token, "", "voucher-bl28", draft)
+	vr2, vo2 := doJSONKey(t, http.MethodPost, base+"/api/v1/vouchers", token, "", "voucher-bl28", draft)
 	if vr1.StatusCode != 200 || vr2.StatusCode != 200 {
 		t.Fatalf("voucher create statuses = %d/%d: %v %v", vr1.StatusCode, vr2.StatusCode, vo1, vo2)
 	}
@@ -195,6 +208,7 @@ func TestBL07RESTMutationResponsesDoNotLeakReportingPack(t *testing.T) {
 	token := apitest.Token("ap-clerk-01")
 	var split map[string]any
 	_ = json.Unmarshal([]byte(splitBody), &split)
+	split["evidence_uri"] = uploadedReceipt(t, base, token)
 	resp, out := doJSON(t, http.MethodPost, base+"/api/v1/webhooks/personal-expense-split", token, "", split)
 	if resp.StatusCode != 200 {
 		t.Fatalf("split status = %d: %v", resp.StatusCode, out)
@@ -417,4 +431,16 @@ func TestRequiredQueryParametersMatchFastAPI(t *testing.T) {
 			t.Fatalf("%s validation = %v", path, entry)
 		}
 	}
+}
+
+// uploadedReceipt uploads a receipt to AU-OPC-01 and returns its document
+// id, which the expense split takes as its evidence (REQ-0035 review P2-10).
+func uploadedReceipt(t *testing.T, base, bearer string) string {
+	t.Helper()
+	doc := uploadMultipart(t, base+"/api/v1/documents", bearer, "receipt.pdf", "%PDF-1.4 receipt",
+		map[string]string{"entity_code": "AU-OPC-01", "doc_type": "RECEIPT"})
+	if d, ok := doc["document"].(map[string]any); ok {
+		return fmt.Sprint(d["document_id"])
+	}
+	return fmt.Sprint(doc["document_id"])
 }

@@ -54,6 +54,12 @@ type SuiteHooks interface {
 	// SetVoucherNo overwrites one journal's voucher_no, to probe the
 	// database's own uniqueness rule (review P1-6).
 	SetVoucherNo(ctx context.Context, journalID, voucherNo string) error
+	// PanicInWrite opens a write transaction, writes inside it, and panics,
+	// to probe that the adapter releases the transaction (review P2-11).
+	PanicInWrite(ctx context.Context)
+	// SetBlockIndex overwrites one journal's block_index, to probe the
+	// database's unique chain position (review P2-15).
+	SetBlockIndex(ctx context.Context, journalID string, index int64) error
 }
 
 // RunSuite runs every behavioral assertion against one adapter. newStore
@@ -77,6 +83,14 @@ func RunSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 	t.Run("AuditAppendQuery", func(t *testing.T) { testAudit(t, newStore) })
 	t.Run("ExceptionsQueue", func(t *testing.T) { testExceptions(t, newStore) })
 	t.Run("ResolveMissAuditsNothing", func(t *testing.T) { testResolveMissAuditsNothing(t, newStore) })
+	t.Run("PanicInWriteReleasesTheTransaction", func(t *testing.T) { testPanicInWrite(t, newStore) })
+	t.Run("PostAfterSignOffRefuses", func(t *testing.T) { testPostAfterSignOffRefuses(t, newStore) })
+	t.Run("RaiseExceptionReceiptReplays", func(t *testing.T) { testRaiseExceptionReceiptReplays(t, newStore) })
+	t.Run("ExceptionProposalsWaitForAPerson", func(t *testing.T) { testExceptionProposalsWaitForAPerson(t, newStore) })
+	t.Run("ResetPasswordIsOneTransaction", func(t *testing.T) { testResetPasswordIsOneTransaction(t, newStore) })
+	t.Run("PostNeedsAnOpenedPeriod", func(t *testing.T) { testPostNeedsAnOpenedPeriod(t, newStore) })
+	t.Run("InsertStartsBeforePosting", func(t *testing.T) { testInsertStartsBeforePosting(t, newStore) })
+	t.Run("ChainBlockIsUnique", func(t *testing.T) { testChainBlockIsUnique(t, newStore) })
 	t.Run("AuthLookups", func(t *testing.T) { testAuthLookups(t, newStore) })
 	t.Run("BackupRestoreRoundTrip", func(t *testing.T) { testBackupRestore(t, newStore) })
 	t.Run("B04FailureMidPostingRollsBack", func(t *testing.T) { testB04FailureMidPosting(t, newStore) })
@@ -95,6 +109,7 @@ func RunSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 	t.Run("P5OutboxClaimRace", func(t *testing.T) { testP5OutboxClaimRace(t, newStore) })
 	t.Run("P5OutboxRecentOrder", func(t *testing.T) { testP5OutboxRecentOrder(t, newStore) })
 	t.Run("P5OutboxArguments", func(t *testing.T) { testP5OutboxArguments(t, newStore) })
+	t.Run("P5OutboxLeaseFencing", func(t *testing.T) { testP5OutboxLeaseFencing(t, newStore) })
 	// The pure helpers of the outbox types: no store, so it runs once per
 	// adapter binary rather than per database.
 	t.Run("P5OutboxHelpers", func(t *testing.T) { testP5OutboxHelpers(t) })
@@ -125,6 +140,15 @@ func mustSeed(t *testing.T, hooks SuiteHooks, entity string) {
 	t.Helper()
 	if err := hooks.SeedEntity(context.Background(), entity); err != nil {
 		t.Fatalf("SeedEntity(%s): %v", entity, err)
+	}
+	// Posting needs a stored period (REQ-0035 review P2-4): the suite's
+	// entries fall in October and November 2026.
+	if st, ok := hooks.(store.Store); ok {
+		for _, p := range []string{"2026-10", "2026-11"} {
+			if _, err := st.EnsurePeriod(context.Background(), entity, p, SuiteAt); err != nil {
+				t.Fatalf("EnsurePeriod(%s, %s): %v", entity, p, err)
+			}
+		}
 	}
 }
 

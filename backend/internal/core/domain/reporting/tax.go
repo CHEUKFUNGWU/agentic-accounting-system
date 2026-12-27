@@ -101,16 +101,18 @@ func StatutoryTaxSchedule(f *WindowFigures, jurisdiction string) (*StatutoryTaxR
 		return nil
 	}
 	inputPending := "INPUT_TAX_PENDING_TRANSACTION_DERIVATION: 進項稅額抵免須由交易稅額推導（REQ-0014）；申報表不從預付餘額按固定百分比虛構。"
-	outputPending := "OUTPUT_TAX_NOT_FILING_READY: 銷項稅額格位沿用參考實現的餘額推導，非申報等級；交易衍生稅額引擎依 REQ-0014 提供。"
+	outputPending := "OUTPUT_TAX_PENDING_TRANSACTION_DERIVATION: 銷項稅額須由交易稅額推導（REQ-0014）；申報表不從營收按固定稅率或從稅負餘額虛構。"
 
 	switch jurisdiction {
 	case "AU":
 		report.ReturnFormName = "ATO Business Activity Statement (BAS) & Company Tax Estimate"
 		report.ReliefApplied = "Small Business Entity (25% Base Rate Entity Tax + $20k Instant Asset Write-Off eligible)"
-		if err := box("G1 Total Sales (incl. GST)", f.TotalRevenue.Mul(mustParse("1.10"))); err != nil {
+		// G1 reports the recorded revenue: the GST on it is a fact of the
+		// transactions, not a fixed 10% (REQ-0035 review P2-6).
+		if err := box("G1 Total Sales (incl. GST)", f.TotalRevenue); err != nil {
 			return nil, nil, err
 		}
-		if err := box("1A GST on Sales (Output GST)", f.TotalRevenue.Mul(mustParse("0.10"))); err != nil {
+		if err := box("1A GST on Sales (Output GST)", zeroQ4); err != nil {
 			return nil, nil, err
 		}
 		if err := zeroCredit("1B GST Credits on Purchases (Input GST)"); err != nil {
@@ -126,7 +128,7 @@ func StatutoryTaxSchedule(f *WindowFigures, jurisdiction string) (*StatutoryTaxR
 		if err := box("第1欄 應稅貨物及勞務銷售額", f.TotalRevenue); err != nil {
 			return nil, nil, err
 		}
-		if err := box("本期銷項稅額 / 應納增值稅", f.EndingTaxPayable.Sub(f.TaxExpense)); err != nil {
+		if err := box("本期銷項稅額 / 應納增值稅", zeroQ4); err != nil {
 			return nil, nil, err
 		}
 		if err := zeroCredit("金稅四期已勾稽進項稅額"); err != nil {
@@ -157,7 +159,7 @@ func StatutoryTaxSchedule(f *WindowFigures, jurisdiction string) (*StatutoryTaxR
 		if err := box("Box 1 Total Value of Standard-Rated Supplies", f.TotalRevenue); err != nil {
 			return nil, nil, err
 		}
-		if err := box("Box 6 Output Tax Due (9% GST)", f.EndingTaxPayable.Sub(f.TaxExpense)); err != nil {
+		if err := box("Box 6 Output Tax Due (9% GST)", zeroQ4); err != nil {
 			return nil, nil, err
 		}
 		if err := zeroCredit("Box 7 Input Tax Refund Claimed"); err != nil {
@@ -188,7 +190,7 @@ func StatutoryTaxSchedule(f *WindowFigures, jurisdiction string) (*StatutoryTaxR
 		if err := box("Net Taxable Supplies", f.TotalRevenue); err != nil {
 			return nil, nil, err
 		}
-		if err := box("Output VAT & Reverse Charge Self-Assessment", f.EndingTaxPayable.Sub(f.TaxExpense)); err != nil {
+		if err := box("Output VAT & Reverse Charge Self-Assessment", zeroQ4); err != nil {
 			return nil, nil, err
 		}
 		if err := zeroCredit("Recoverable Input VAT"); err != nil {
@@ -199,9 +201,11 @@ func StatutoryTaxSchedule(f *WindowFigures, jurisdiction string) (*StatutoryTaxR
 		}
 		warnings = append(warnings, inputPending)
 	}
-	// The output-side boxes keep the reference's balance-derived derivations
-	// until REQ-0014 delivers the transaction-derived engine; say so in the
-	// payload the reader sees, not only in the package documentation.
+	// The output-tax boxes report zero until REQ-0014 derives them from the
+	// transactions: the reference computed them as revenue times a fixed rate
+	// or as the period-end tax balance less one period's expense, figures a
+	// reader could file (REQ-0035 review P2-6, BL-20 fail-closed). Say so in
+	// the payload the reader sees.
 	warnings = append(warnings, outputPending)
 	return report, warnings, nil
 }

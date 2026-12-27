@@ -309,7 +309,8 @@ func testPostVoucherRefusals(t *testing.T, newStore func(t *testing.T) store.Sto
 		t.Fatalf("save locked: %v", err)
 	}
 	if _, err := st.PostVoucher(ctx, store.PostVoucherCommand{JournalID: "JV-LOCK",
-		Submitted: mustReload(t, st, "JV-LOCK"), Approver: approver, PostedAt: SuiteAt}); store.KindOf(err) != "PERIOD_LOCKED" {
+		Submitted: mustReload(t, st, "JV-LOCK"), Approver: approver, PostedAt: SuiteAt}); store.KindOf(err) != "PERIOD_LOCKED" ||
+		!strings.Contains(err.Error(), "LOCKED。") {
 		t.Fatalf("locked period kind = %q (%v), want PERIOD_LOCKED", store.KindOf(err), err)
 	}
 
@@ -367,18 +368,16 @@ func testReversalAtomic(t *testing.T, newStore func(t *testing.T) store.Store) {
 	if want := intOf(t, postRes.Voucher["revision"]) + 1; intOf(t, orig["revision"]) != want {
 		t.Fatalf("original revision = %d, want %d", intOf(t, orig["revision"]), want)
 	}
-	// The chain itself is intact (block 2 chains on the original's hash,
-	// asserted above). The frozen verifier's report after a reversal is
-	// pinned too: verify_hash_chain filters to status POSTED, so the
-	// excluded original makes it report the chain broken at the reversal —
-	// exactly what the frozen Python rule does. Parity, not a defect to
-	// silently fix here.
+	// The chain stays verifiable after a reversal: the verifier reads
+	// REVERSED entries too, in block order, as the allocator chains them
+	// (REQ-0035 review P2-1; the frozen verifier read POSTED only and
+	// reported the chain broken here).
 	rep, err := st.VerifyChain(ctx, "E1")
 	if err != nil {
 		t.Fatalf("verify: %v", err)
 	}
-	if rep.Valid {
-		t.Fatalf("frozen verifier reported %+v; want the POSTED-only filter's broken report", rep)
+	if !rep.Valid || rep.VerifiedBlocksCount != 2 {
+		t.Fatalf("chain after a reversal = %+v, want valid with 2 blocks", rep)
 	}
 
 	// A second reversal of the same original refuses (BL-03 uniqueness).
@@ -994,8 +993,26 @@ func testBackupRestore(t *testing.T, newStore func(t *testing.T) store.Store) {
 		DBFile:      filepath.Join(t.TempDir(), "broken.db"),
 		EvidenceDir: filepath.Join(t.TempDir(), "broken-attachments"),
 	}
+	// The target is untouched by a failed verification (review P2-12): it is
+	// verified in a staging copy before anything at the target changes.
+	if err := os.WriteFile(brokenTarget.DBFile, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.Restore(ctx, store.BackupRef{DBFile: report.DBFile, EvidenceDir: t.TempDir()}, brokenTarget); err == nil {
 		t.Fatal("restore accepted a backup whose evidence set is empty")
+	}
+	if got, err := os.ReadFile(brokenTarget.DBFile); err != nil || string(got) != "keep" {
+		t.Fatalf("target after a failed restore changed (%d bytes, %v); want it untouched", len(got), err)
+	}
+	// A restore leaves no stale write-ahead log beside the restored file.
+	if err := os.WriteFile(restoreTarget.DBFile+"-wal", []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Restore(ctx, store.BackupRef{DBFile: report.DBFile, EvidenceDir: report.EvidenceDir}, restoreTarget); err != nil {
+		t.Fatalf("second restore: %v", err)
+	}
+	if _, err := os.Stat(restoreTarget.DBFile + "-wal"); !os.IsNotExist(err) {
+		t.Fatalf("stale -wal after restore: %v", err)
 	}
 }
 
@@ -1370,5 +1387,208 @@ func testResolveMissAuditsNothing(t *testing.T, newStore func(t *testing.T) stor
 	}
 	if len(rows) != 0 {
 		t.Fatalf("a resolve that found nothing left audit rows %+v", rows)
+	}
+}
+
+// testPanicInWrite: a panic inside a write transaction propagates, and the
+// transaction is released, so the next write commits at once instead of
+// waiting on a lock the panicked transaction still holds (review P2-11).
+func testPanicInWrite(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, hooks := open(t, newStore)
+	mustSeed(t, hooks, "E1")
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("the probe's panic did not propagate")
+			}
+		}()
+		hooks.PanicInWrite(ctx)
+	}()
+	writeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := st.AppendAudit(writeCtx, store.AuditRecord{LogID: "log-after-panic", Position: "GL_ACCOUNTANT",
+		PrincipalKey: "p", Tool: "probe", Outcome: "OK", ParamsJSON: "{}", DocumentSHA256s: "[]",
+		CreatedAt: "2026-10-12T08:00:00+00:00"}); err != nil {
+		t.Fatalf("write after a panicked transaction: %v", err)
+	}
+}
+
+// testPostAfterSignOffRefuses: a voucher submitted while the entity was open
+// is refused at posting once the entity is signed off and locked; the store
+// reads the status under the entity lock (review P2-14).
+func testPostAfterSignOffRefuses(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, hooks := open(t, newStore)
+	mustSeed(t, hooks, "E1")
+	if _, err := st.SaveJournal(ctx, store.SaveJournalCommand{
+		Entry: draftSnapshot("JV-LOCKRACE", "E1", "2026-10-15", "AUD", "10.0000"), At: SuiteAt}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetReportingStatus(ctx, "E1", "REVIEWED_AND_LOCKED", nil); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := st.Journal(ctx, "JV-LOCKRACE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = st.PostVoucher(ctx, store.PostVoucherCommand{JournalID: "JV-LOCKRACE", Submitted: snap,
+		Approver: approver, PostedAt: SuiteAt})
+	if store.KindOf(err) != "PERIOD_LOCKED" {
+		t.Fatalf("posting into a signed-off entity = %v, want PERIOD_LOCKED", err)
+	}
+	if err := st.SetReportingStatus(ctx, "NOPE", "REVIEWED_AND_LOCKED", nil); store.KindOf(err) != store.KindEntityNotFound {
+		t.Fatalf("locking a missing entity = %v, want ENTITY_NOT_FOUND (review P3-5)", err)
+	}
+}
+
+// testChainBlockIsUnique: the database refuses a second sealed entry at an
+// entity's chain position (review P2-15).
+func testChainBlockIsUnique(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, hooks := open(t, newStore)
+	mustSeed(t, hooks, "E1")
+	saveAndPost(t, st, draftSnapshot("JV-B1", "E1", "2026-10-15", "AUD", "10.0000"))
+	saveAndPost(t, st, draftSnapshot("JV-B2", "E1", "2026-10-16", "AUD", "20.0000"))
+	if err := hooks.SetBlockIndex(ctx, "JV-B2", 1); err == nil {
+		t.Fatal("two sealed entries of one entity took chain position 1")
+	}
+}
+
+// testRaiseExceptionReceiptReplays (REQ-0035 review P2-19): a raise that
+// carries a receipt already recorded opens no second exception and answers
+// with the first outcome.
+func testRaiseExceptionReceiptReplays(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, _ := open(t, newStore)
+	receipt := &store.SaveReceipt{Key: store.ReceiptKey{PrincipalKey: "ap-clerk-01", EntityCode: "E1", PayloadHash: "k1"},
+		Outcome: []byte(`{"exception_id":"EXC-R1"}`)}
+	raise := func(id string) error {
+		_, err := st.RaiseException(ctx, store.RaiseExceptionCommand{
+			Record: store.Exception{ExceptionID: id, EntityCode: "E1", Subject: "retry",
+				RaisedByPrincipalKey: "ap-clerk-01", RaisedByPosition: "AP_CLERK"},
+			At: "2026-10-15T09:00:00Z", Receipt: receipt,
+		})
+		return err
+	}
+	if err := raise("EXC-R1"); err != nil {
+		t.Fatalf("first raise: %v", err)
+	}
+	err := raise("EXC-R2")
+	var replay *store.ReplayedCommand
+	if !errors.As(err, &replay) || string(replay.Outcome) != `{"exception_id":"EXC-R1"}` {
+		t.Fatalf("second raise = %v, want the first outcome replayed", err)
+	}
+	all, err := st.ListExceptions(ctx, store.ExceptionsQuery{EntityCode: "E1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 || all[0].ExceptionID != "EXC-R1" {
+		t.Fatalf("exceptions = %+v, want only EXC-R1", all)
+	}
+}
+
+// testExceptionProposalsWaitForAPerson (REQ-0035 review P2-22): a proposal
+// leaves the exception OPEN, a later proposal replaces it, a closed or
+// unknown exception takes none, and a resolve closes only an OPEN one.
+func testExceptionProposalsWaitForAPerson(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, _ := open(t, newStore)
+	if _, err := st.RaiseException(ctx, store.RaiseExceptionCommand{Record: store.Exception{
+		ExceptionID: "EXC-P1", EntityCode: "E1", Subject: "unsure",
+		RaisedByPrincipalKey: "ap-clerk-01", RaisedByPosition: "AP_CLERK"}, At: "2026-10-15T09:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	propose := func(id, note string) bool {
+		_, ok, err := st.ProposeExceptionResolution(ctx, store.ProposeExceptionResolutionCommand{
+			Proposal: store.ExceptionProposal{ExceptionID: id, ProposedByPrincipalKey: "finance-manager-01",
+				ProposedByPosition: "FINANCE_MANAGER", Note: note}, At: "2026-10-15T10:00:00Z"})
+		if err != nil {
+			t.Fatalf("propose %s: %v", id, err)
+		}
+		return ok
+	}
+	if !propose("EXC-P1", "first") || !propose("EXC-P1", "second") {
+		t.Fatal("a proposal on an OPEN exception was refused")
+	}
+	if propose("EXC-NONE", "x") {
+		t.Fatal("a proposal on an unknown exception was recorded")
+	}
+	open, err := st.ListExceptions(ctx, store.ExceptionsQuery{EntityCode: "E1", Status: "OPEN"})
+	if err != nil || len(open) != 1 {
+		t.Fatalf("OPEN exceptions after proposals = %v %v, want 1", open, err)
+	}
+	props, err := st.ExceptionProposals(ctx, "E1")
+	if err != nil || len(props) != 1 || props[0].Note != "second" || props[0].ProposedAt == "" {
+		t.Fatalf("proposals = %+v %v, want the second one only", props, err)
+	}
+	if all, err := st.ExceptionProposals(ctx, ""); err != nil || len(all) != 1 {
+		t.Fatalf("all proposals = %+v %v", all, err)
+	}
+	resolve := func() bool {
+		_, ok, err := st.ResolveException(ctx, store.ResolveExceptionCommand{ExceptionID: "EXC-P1",
+			ResolvedByPrincipalKey: "cpa-griffin", Note: "second", At: "2026-10-15T11:00:00Z"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !resolve() {
+		t.Fatal("resolve of the OPEN exception failed")
+	}
+	if resolve() {
+		t.Fatal("a closed exception was resolved again")
+	}
+	if propose("EXC-P1", "late") {
+		t.Fatal("a proposal on a closed exception was recorded")
+	}
+}
+
+// testPostNeedsAnOpenedPeriod (REQ-0035 review P2-4): a voucher dated in a
+// month nobody opened is refused at posting, and the store opens no period
+// on its own.
+func testPostNeedsAnOpenedPeriod(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, hooks := open(t, newStore)
+	mustSeed(t, hooks, "E1")
+	draft := draftSnapshot("JV-2099", "E1", "2099-01-15", "AUD", "30.0000")
+	if _, err := st.SaveJournal(ctx, store.SaveJournalCommand{Entry: draft, At: SuiteAt}); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	_, err := st.PostVoucher(ctx, store.PostVoucherCommand{JournalID: "JV-2099",
+		Submitted: mustReload(t, st, "JV-2099"), Approver: approver, PostedAt: SuiteAt})
+	if err == nil || !strings.Contains(err.Error(), "PERIOD_NOT_OPENED") {
+		t.Fatalf("post into 2099 = %v, want PERIOD_NOT_OPENED", err)
+	}
+	periods, err := st.Periods(ctx, "E1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range periods {
+		if p.PeriodCode == "2099-01" {
+			t.Fatal("a refused posting opened its period")
+		}
+	}
+}
+
+// testInsertStartsBeforePosting (REQ-0035 review P3-1): a new row cannot be
+// inserted POSTED, or carrying a seal, around the posting engine.
+func testInsertStartsBeforePosting(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, hooks := open(t, newStore)
+	mustSeed(t, hooks, "E1")
+	posted := draftSnapshot("JV-INS-POSTED", "E1", "2026-10-15", "AUD", "10.0000")
+	posted["status"] = rawOf("POSTED")
+	if _, err := st.SaveJournal(ctx, store.SaveJournalCommand{Entry: posted, At: SuiteAt}); err == nil {
+		t.Fatal("a POSTED row was inserted through SaveJournal")
+	}
+	sealed := draftSnapshot("JV-INS-SEALED", "E1", "2026-10-15", "AUD", "10.0000")
+	sealed["entry_hash"] = rawOf("deadbeef")
+	if _, err := st.SaveJournal(ctx, store.SaveJournalCommand{Entry: sealed, At: SuiteAt}); err == nil {
+		t.Fatal("a row carrying an entry hash was inserted through SaveJournal")
+	}
+	ok := draftSnapshot("JV-INS-OK", "E1", "2026-10-15", "AUD", "10.0000")
+	if _, err := st.SaveJournal(ctx, store.SaveJournalCommand{Entry: ok, At: SuiteAt}); err != nil {
+		t.Fatalf("a pending row was refused: %v", err)
 	}
 }

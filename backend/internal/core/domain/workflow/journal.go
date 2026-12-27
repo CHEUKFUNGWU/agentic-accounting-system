@@ -233,6 +233,9 @@ func controlKind(code string) (SubledgerKind, bool) {
 // or resolved inside the same command, and each document carries the ID of
 // the entry that posted it (MissingEntryLink refusal).
 func ValidateControlAllocations(lines []EntryLine, view SubledgerView) ([]EntryLine, error) {
+	// allocated sums the entry's allocations per document, so two lines
+	// cannot each settle the same open amount (REQ-0035 review P2-2).
+	allocated := map[string]money.Money{}
 	for _, l := range lines {
 		kind, ok := controlKind(l.AccountCode)
 		if !ok {
@@ -283,10 +286,12 @@ func ValidateControlAllocations(lines []EntryLine, view SubledgerView) ([]EntryL
 				return nil, fail(ErrInvalidAllocation,
 					"INVALID_ALLOCATION: Unknown receivable "+l.Allocation.DocumentID+".")
 			}
-			if r.Outstanding().Cmp(l.Allocation.Amount) < 0 {
+			total := allocated["receivable:"+r.ID].Add(l.Allocation.Amount)
+			if r.Outstanding().Cmp(total) < 0 {
 				return nil, fail(ErrInvalidAllocation,
 					"INVALID_ALLOCATION: Receivable "+r.ID+" has no outstanding balance for this allocation.")
 			}
+			allocated["receivable:"+r.ID] = total
 		case SubledgerPayable:
 			b, ok := view.payable(l.Allocation.DocumentID)
 			if !ok {
@@ -301,6 +306,11 @@ func ValidateControlAllocations(lines []EntryLine, view SubledgerView) ([]EntryL
 				return nil, fail(ErrInvalidAllocation,
 					"INVALID_ALLOCATION: The allocation must equal the bill amount (partial settlements are REQ-0011).")
 			}
+			if _, dup := allocated["payable:"+b.ID]; dup {
+				return nil, fail(ErrInvalidAllocation,
+					"INVALID_ALLOCATION: Bill "+b.ID+" is allocated more than once in this entry.")
+			}
+			allocated["payable:"+b.ID] = l.Allocation.Amount
 		}
 	}
 	return lines, nil

@@ -95,14 +95,14 @@ type openedStore struct {
 // openStore creates the data directories, opens SQLite or PostgreSQL and
 // applies the migrations.
 func openStore(ctx context.Context, cfg storeConfig) (openedStore, error) {
-	if err := os.MkdirAll(*cfg.dataDir, 0o755); err != nil {
+	if err := os.MkdirAll(*cfg.dataDir, 0o700); err != nil {
 		return openedStore{}, fmt.Errorf("data dir: %w", err)
 	}
 	evidence := *cfg.evidenceDir
 	if evidence == "" {
 		evidence = filepath.Join(*cfg.dataDir, "attachments")
 	}
-	if err := os.MkdirAll(evidence, 0o755); err != nil {
+	if err := os.MkdirAll(evidence, 0o700); err != nil {
 		return openedStore{}, fmt.Errorf("evidence dir: %w", err)
 	}
 	var (
@@ -158,8 +158,13 @@ func run() error {
 	defer st.Close()
 
 	orch := orchestrator.New(st, orchestrator.Options{Now: func() time.Time { return time.Now().UTC() }})
+	nudge, stopWorker := startDeliveryWorker(orch, time.Second)
+	// The worker stops, and its in-flight dispatch finishes, before the
+	// store closes: this deferred stop runs before the deferred Close.
+	defer stopWorker()
 	apiDeps := &api.Dependencies{
 		Store: st, EvidenceRoot: evidence, DBPath: sqliteDB, Orchestrator: orch,
+		DispatchNudge: nudge,
 	}
 	apiServer := api.New(apiDeps)
 	// Sync persisted journals before a fresh seed writes migration vouchers,
@@ -183,25 +188,21 @@ func run() error {
 	root.Handle("/api/", apiHandler)
 	root.Handle("/mcp/", mcpMux)
 
-	// Retry worker: period dispatch picks up due deliveries after failures.
-	go func() {
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				_, _ = orch.DispatchOnce(ctx)
-			}
-		}
-	}()
-
+	// Read and idle limits (REQ-0035 review P3-12). No WriteTimeout: event
+	// streams stay open for as long as the client listens.
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           root,
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       2 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
 	}
+	if msg := plainHTTPWarning(*addr); msg != "" {
+		log.Print(msg)
+	}
+	// Open event streams end at shutdown instead of holding it for its
+	// whole timeout (REQ-0035 review P2-26).
+	srv.RegisterOnShutdown(apiServer.CloseStreams)
 	errCh := make(chan error, 1)
 	go func() {
 		log.Printf("aasd listening on http://%s (data=%s)", *addr, opened.dataDir)

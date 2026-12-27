@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -248,33 +249,12 @@ func (s *Store) SaveJournal(ctx context.Context, cmd store.SaveJournalCommand) (
 			return err
 		}
 		if cmd.Receipt != nil {
-			ts, err := toTS(cmd.At)
+			stored, replayed, err := putReceiptTx(tx, cmd.Receipt, cmd.At)
 			if err != nil {
-				return fmt.Errorf("pgx: journal receipt created_at: %w", err)
+				return err
 			}
-			key := cmd.Receipt.Key
-			res, err := tx.exec(`INSERT INTO command_receipts
-				(receipt_key, principal_key, entity_code, payload_hash, command_id, outcome_json, created_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?)
-				ON CONFLICT (receipt_key) DO NOTHING`,
-				key.String(), key.PrincipalKey, key.EntityCode, key.PayloadHash,
-				key.PayloadHash, string(cmd.Receipt.Outcome), ts)
-			if err != nil {
-				if receiptsMissing(err) {
-					return store.ErrReceiptsTableMissing
-				}
-				return fmt.Errorf("pgx: journal receipt put: %w", err)
-			}
-			inserted, err := res.RowsAffected()
-			if err != nil {
-				return fmt.Errorf("pgx: journal receipt put: %w", err)
-			}
-			if inserted == 0 {
-				var stored string
-				if err := tx.queryRow(`SELECT outcome_json FROM command_receipts WHERE receipt_key = ?`, key.String()).Scan(&stored); err != nil {
-					return fmt.Errorf("pgx: journal receipt read: %w", err)
-				}
-				result = store.SaveJournalResult{Replayed: true, Outcome: []byte(stored)}
+			if replayed {
+				result = store.SaveJournalResult{Replayed: true, Outcome: stored}
 				return nil
 			}
 		}
@@ -446,16 +426,32 @@ func (s *Store) PostVoucher(ctx context.Context, cmd store.PostVoucherCommand) (
 	err := withWrite(ctx, s, func(tx *writeTx) error {
 		// 1. The entity row lock serializes postings per entity, including
 		// the first chain block (the reference's with_for_update read).
+		// The lock is taken on the stored voucher's entity, not the one the
+		// caller's snapshot names (REQ-0035 review P3-2), and the entity's
+		// reporting status is read under it: a signed-off entity refuses
+		// the posting even when the lock landed between the check at
+		// submission and this posting (P2-14). The snapshot comparison
+		// below refuses a caller whose entity differs.
 		entityCode := snapshotString(cmd.Submitted, "entity_code")
+		var storedEntity sql.NullString
+		if err := tx.queryRow(`SELECT entity_code FROM journal_entries WHERE journal_id = ?`, cmd.JournalID).Scan(&storedEntity); err == nil && storedEntity.String != "" {
+			entityCode = storedEntity.String
+		} else if err != nil && err != sql.ErrNoRows {
+			return fmt.Errorf("pgx: entity of voucher: %w", err)
+		}
 		if entityCode != "" {
-			var one int
-			err := tx.queryRow(`SELECT 1 FROM entities WHERE entity_code = ? FOR UPDATE`, entityCode).Scan(&one)
+			var reportingStatus string
+			err := tx.queryRow(`SELECT reporting_status FROM entities WHERE entity_code = ? FOR UPDATE`, entityCode).Scan(&reportingStatus)
 			if err == sql.ErrNoRows {
 				return &store.Error{Kind: store.KindEntityNotFound,
 					Message: fmt.Sprintf("ENTITY_NOT_FOUND: '%s'", entityCode)}
 			}
 			if err != nil {
 				return fmt.Errorf("pgx: entity lock: %w", err)
+			}
+			if reportingStatus == "REVIEWED_AND_LOCKED" {
+				return &store.Error{Kind: "PERIOD_LOCKED",
+					Message: "PERIOD_LOCKED: 該賬套已簽核封存，不可再過賬。"}
 			}
 		}
 
@@ -490,6 +486,10 @@ func (s *Store) PostVoucher(ctx context.Context, cmd store.PostVoucherCommand) (
 		if err != nil {
 			return err
 		}
+		byPerson, err := preparedByPersonTx(tx, curSnap)
+		if err != nil {
+			return err
+		}
 		var original *posting.Journal
 		var originalRows []voucher.LedgerLine
 		effective := map[string]bool{}
@@ -520,6 +520,7 @@ func (s *Store) PostVoucher(ctx context.Context, cmd store.PostVoucherCommand) (
 			OriginalRows:        originalRows,
 			EffectiveReversalOf: effective,
 			Chain:               chain,
+			PreparedByPerson:    byPerson,
 			Approver:            cmd.Approver,
 			PostedAt:            cmd.PostedAt,
 		})
@@ -925,7 +926,8 @@ func ensurePeriod(tx *writeTx, entityCode, periodCode, at string) error {
 func (s *Store) VerifyChain(ctx context.Context, entityCode string) (positions.ChainReport, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT status, entry_hash, prev_entry_hash,
 		created_at::text, journal_id, entity_code, accounting_date, total_debit,
-		total_credit, created_by_principal_id, approved_by_principal_id, lines_json
+		total_credit, created_by_principal_id, approved_by_principal_id, lines_json,
+		block_index
 		FROM journal_entries WHERE entity_code = $1`, entityCode)
 	if err != nil {
 		return positions.ChainReport{}, fmt.Errorf("pgx: chain read: %w", err)
@@ -936,13 +938,18 @@ func (s *Store) VerifyChain(ctx context.Context, entityCode string) (positions.C
 		var r positions.JournalRecord
 		var status, createdAt, approvedBy sql.NullString
 		var linesJSON string
-		if err := rows.Scan(&status, &r.EntryHash, &r.PrevEntryHash, &createdAt,
+		var blockIndex sql.NullInt64
+		var entryHash, prevHash sql.NullString
+		if err := rows.Scan(&status, &entryHash, &prevHash, &createdAt,
 			&r.JournalID, &r.EntityCode, &r.AccountingDate, &r.TotalDebit,
-			&r.TotalCredit, &r.CreatedByPrincipalID, &approvedBy, &linesJSON); err != nil {
+			&r.TotalCredit, &r.CreatedByPrincipalID, &approvedBy, &linesJSON, &blockIndex); err != nil {
 			return positions.ChainReport{}, fmt.Errorf("pgx: chain scan: %w", err)
 		}
 		r.Status = status.String
 		r.CreatedAt = createdAt.String
+		r.BlockIndex = blockIndex.Int64
+		// Drafts carry no hash; the verifier skips hashless entries.
+		r.EntryHash, r.PrevEntryHash = entryHash.String, prevHash.String
 		if approvedBy.Valid {
 			r.ApprovedByPrincipalID = approvedBy.String
 		}
@@ -957,4 +964,61 @@ func (s *Store) VerifyChain(ctx context.Context, entityCode string) (positions.C
 		return positions.ChainReport{}, fmt.Errorf("pgx: chain read: %w", err)
 	}
 	return positions.VerifyHashChain(records)
+}
+
+// putReceiptTx inserts a command receipt if absent inside the command's
+// transaction. When the key already exists it returns the stored outcome and
+// replayed=true, and the caller writes nothing else.
+func putReceiptTx(tx *writeTx, r *store.SaveReceipt, at string) ([]byte, bool, error) {
+	ts, err := toTS(at)
+	if err != nil {
+		return nil, false, fmt.Errorf("pgx: receipt created_at: %w", err)
+	}
+	key := r.Key
+	res, err := tx.exec(`INSERT INTO command_receipts
+		(receipt_key, principal_key, entity_code, payload_hash, command_id, outcome_json, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (receipt_key) DO NOTHING`,
+		key.String(), key.PrincipalKey, key.EntityCode, key.PayloadHash,
+		key.PayloadHash, string(r.Outcome), ts)
+	if err != nil {
+		if receiptsMissing(err) {
+			return nil, false, store.ErrReceiptsTableMissing
+		}
+		return nil, false, fmt.Errorf("pgx: receipt put: %w", err)
+	}
+	inserted, err := res.RowsAffected()
+	if err != nil {
+		return nil, false, fmt.Errorf("pgx: receipt put: %w", err)
+	}
+	if inserted > 0 {
+		return nil, false, nil
+	}
+	var stored string
+	if err := tx.queryRow(`SELECT outcome_json FROM command_receipts WHERE receipt_key = ?`, key.String()).Scan(&stored); err != nil {
+		return nil, false, fmt.Errorf("pgx: receipt read: %w", err)
+	}
+	return []byte(stored), true, nil
+}
+
+// preparedByPersonTx reports whether the voucher's creator is a person, from
+// the principals row (REQ-0035 review P2-4). A creator with no row counts as
+// not a person.
+func preparedByPersonTx(tx *writeTx, snap voucher.Snapshot) (bool, error) {
+	var key string
+	if raw, ok := snap["created_by_principal_key"]; ok {
+		_ = json.Unmarshal(raw, &key)
+	}
+	if key == "" {
+		return false, nil
+	}
+	var human bool
+	err := tx.queryRow(`SELECT is_human FROM principals WHERE principal_key = ?`, key).Scan(&human)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("pgx: preparer lookup: %w", err)
+	}
+	return human, nil
 }

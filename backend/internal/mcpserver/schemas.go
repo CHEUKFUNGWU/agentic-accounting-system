@@ -5,6 +5,10 @@ package mcpserver
 // FastMCP list_tools() per position (name, description, inputSchema);
 // the input schemas are the versioned contract of ADR-0001 D1 and must
 // not drift. Edit the reference and re-capture, never hand-tweak.
+// After the P6 cutover no reference is left to re-capture from; the one
+// change since is the optional idempotency_key on create_voucher,
+// reverse_voucher and raise_exception (REQ-0035 review P2-19), re-baselined
+// in the surfaces_*.json recordings and listed in the review record.
 // Registration order per position follows mcp_roles.build_role_server.
 
 // toolSpec is one tool's frozen metadata.
@@ -25,7 +29,7 @@ var toolSpecs = map[string]toolSpec{
 	"create_voucher": {
 		Name:        "create_voucher",
 		Description: "\nRecord a journal voucher (\u8a18\u8cec\u6191\u8b49).\n\nOnly accounts inside your position's scope are accepted; anything\noutside must be prepared by the position that owns it.\n\nbasis declares how the entry was derived and is REQUIRED:\n  TEMPLATE / RECURRING / MATCHED  - machine-verifiable, derived by rule\n  EXTRACTED                       - read off a document, needs confirmation\n  JUDGEMENT                       - accrual, allocation, classification\n  MANUAL                          - hand-typed with no derivation\nFor JUDGEMENT you must also declare what you were unsure about.\n\nlines: [{\"account_code\",\"debit\",\"credit\",\"memo\",\"counterparty\"}]\nattachments: [{\"filename\",\"content_base64\",\"mime\"}] \u2014 at least one is\nrequired before the voucher can be submitted for review.\n",
-		InputSchema: "{\"properties\":{\"accounting_date\":{\"title\":\"Accounting Date\",\"type\":\"string\"},\"memo\":{\"title\":\"Memo\",\"type\":\"string\"},\"basis\":{\"title\":\"Basis\",\"type\":\"string\"},\"lines\":{\"items\":{\"additionalProperties\":true,\"type\":\"object\"},\"title\":\"Lines\",\"type\":\"array\"},\"uncertain\":{\"anyOf\":[{\"items\":{\"type\":\"string\"},\"type\":\"array\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Uncertain\"},\"attachments\":{\"anyOf\":[{\"items\":{\"additionalProperties\":{\"type\":\"string\"},\"type\":\"object\"},\"type\":\"array\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Attachments\"}},\"required\":[\"accounting_date\",\"memo\",\"basis\",\"lines\"],\"title\":\"create_voucherArguments\",\"type\":\"object\"}",
+		InputSchema: "{\"properties\":{\"accounting_date\":{\"title\":\"Accounting Date\",\"type\":\"string\"},\"memo\":{\"title\":\"Memo\",\"type\":\"string\"},\"basis\":{\"title\":\"Basis\",\"type\":\"string\"},\"lines\":{\"items\":{\"additionalProperties\":true,\"type\":\"object\"},\"title\":\"Lines\",\"type\":\"array\"},\"uncertain\":{\"anyOf\":[{\"items\":{\"type\":\"string\"},\"type\":\"array\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Uncertain\"},\"attachments\":{\"anyOf\":[{\"items\":{\"additionalProperties\":{\"type\":\"string\"},\"type\":\"object\"},\"type\":\"array\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Attachments\"},\"idempotency_key\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Idempotency Key\"}},\"required\":[\"accounting_date\",\"memo\",\"basis\",\"lines\"],\"title\":\"create_voucherArguments\",\"type\":\"object\"}",
 	},
 	"get_account_ledger": {
 		Name:        "get_account_ledger",
@@ -80,7 +84,7 @@ var toolSpecs = map[string]toolSpec{
 	"raise_exception": {
 		Name:        "raise_exception",
 		Description: "Hand something to a human instead of guessing.",
-		InputSchema: "{\"properties\":{\"subject\":{\"title\":\"Subject\",\"type\":\"string\"},\"detail\":{\"default\":\"\",\"title\":\"Detail\",\"type\":\"string\"},\"journal_id\":{\"default\":\"\",\"title\":\"Journal Id\",\"type\":\"string\"},\"entity_code\":{\"default\":\"AU-OPC-01\",\"title\":\"Entity Code\",\"type\":\"string\"}},\"required\":[\"subject\"],\"title\":\"raise_exceptionArguments\",\"type\":\"object\"}",
+		InputSchema: "{\"properties\":{\"subject\":{\"title\":\"Subject\",\"type\":\"string\"},\"detail\":{\"default\":\"\",\"title\":\"Detail\",\"type\":\"string\"},\"journal_id\":{\"default\":\"\",\"title\":\"Journal Id\",\"type\":\"string\"},\"entity_code\":{\"default\":\"AU-OPC-01\",\"title\":\"Entity Code\",\"type\":\"string\"},\"idempotency_key\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Idempotency Key\"}},\"required\":[\"subject\"],\"title\":\"raise_exceptionArguments\",\"type\":\"object\"}",
 	},
 	"resolve_exception": {
 		Name:        "resolve_exception",
@@ -90,7 +94,7 @@ var toolSpecs = map[string]toolSpec{
 	"reverse_voucher": {
 		Name:        "reverse_voucher",
 		Description: "Create a mirror-image voucher that reverses a posted one. Nothing is ever deleted.",
-		InputSchema: "{\"properties\":{\"journal_id\":{\"title\":\"Journal Id\",\"type\":\"string\"},\"reason\":{\"title\":\"Reason\",\"type\":\"string\"}},\"required\":[\"journal_id\",\"reason\"],\"title\":\"reverse_voucherArguments\",\"type\":\"object\"}",
+		InputSchema: "{\"properties\":{\"journal_id\":{\"title\":\"Journal Id\",\"type\":\"string\"},\"reason\":{\"title\":\"Reason\",\"type\":\"string\"},\"idempotency_key\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Idempotency Key\"}},\"required\":[\"journal_id\",\"reason\"],\"title\":\"reverse_voucherArguments\",\"type\":\"object\"}",
 	},
 	"submit_voucher": {
 		Name:        "submit_voucher",

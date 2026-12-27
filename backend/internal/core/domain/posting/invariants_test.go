@@ -83,6 +83,7 @@ func testInput(t *testing.T) Input {
 		CurrentDoc: doc,
 		Current:    journal,
 		Chart:      testChart(),
+		Periods:    []ledger.Period{openPeriod("2026-10")},
 		Approver:   Approver{PrincipalID: "checker-id", PrincipalKey: "checker"},
 		PostedAt:   "<POSTED_AT>",
 	}
@@ -468,3 +469,84 @@ func TestReviewMetadataGuards(t *testing.T) {
 }
 
 func strPtr(s string) *string { return &s }
+
+// TestReviewP23PlanHoldsTheEntryInvariants: the posting plan itself refuses
+// an entry that does not balance, a line with both sides, a negative amount,
+// or header totals that differ from the lines (REQ-0035 review P2-3).
+func TestReviewP23PlanHoldsTheEntryInvariants(t *testing.T) {
+	cases := map[string][]map[string]any{
+		"unbalanced": {
+			{"line_number": 1, "account_code": "6100", "debit": "100.0000", "credit": "0.0000"},
+			{"line_number": 2, "account_code": "1110", "debit": "0.0000", "credit": "90.0000"},
+		},
+		"both sides": {
+			{"line_number": 1, "account_code": "6100", "debit": "100.0000", "credit": "100.0000"},
+			{"line_number": 2, "account_code": "1110", "debit": "0.0000", "credit": "0.0000"},
+		},
+		"negative": {
+			{"line_number": 1, "account_code": "6100", "debit": "-100.0000", "credit": "0.0000"},
+			{"line_number": 2, "account_code": "1110", "debit": "0.0000", "credit": "-100.0000"},
+		},
+		"header differs": {
+			{"line_number": 1, "account_code": "6100", "debit": "50.0000", "credit": "0.0000"},
+			{"line_number": 2, "account_code": "1110", "debit": "0.0000", "credit": "50.0000"},
+		},
+	}
+	for name, lines := range cases {
+		t.Run(name, func(t *testing.T) {
+			in := testInput(t)
+			in = reparse(t, in, docSet(t, in.CurrentDoc, "lines", lines))
+			_, err := Plan(in)
+			wantKind(t, err, KindUnbalancedEntry)
+		})
+	}
+}
+
+// openPeriod is a stored AU-OPC-01 period row.
+func openPeriod(code string) ledger.Period {
+	span, _ := ledger.PeriodBounds(code)
+	return ledger.Period{PeriodID: "AU-OPC-01:" + code, EntityCode: "AU-OPC-01", PeriodCode: code,
+		FiscalYear: span.FiscalYear, PeriodNumber: span.PeriodNumber, StartDate: span.Start,
+		EndDate: span.End, Status: "OPEN"}
+}
+
+// REQ-0035 review P2-4 (SRC-0033): a period nobody opened takes no posting,
+// and a soft-closed period takes only an adjusting entry a person prepared.
+func TestReviewP24PostingNeedsAnOpenedPeriod(t *testing.T) {
+	in := testInput(t)
+	in.Periods = nil
+	_, err := Plan(in)
+	wantKind(t, err, "PERIOD_LOCKED")
+	if !strings.Contains(err.Error(), "PERIOD_NOT_OPENED") {
+		t.Fatalf("missing period refusal = %v, want PERIOD_NOT_OPENED", err)
+	}
+
+	soft := openPeriod("2026-10")
+	soft.Status = "SOFT_CLOSE"
+	for _, tc := range []struct {
+		name     string
+		layer    string
+		byPerson bool
+		ok       bool
+	}{
+		{"agent operational", "OPERATIONAL", false, false},
+		{"person operational", "OPERATIONAL", true, false},
+		{"agent adjustment", "AJE_MONTH_END", false, false},
+		{"person adjustment", "AJE_MONTH_END", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := testInput(t)
+			in = reparse(t, in, docSet(t, in.CurrentDoc, "entry_layer", tc.layer))
+			in.Submitted = cloneDoc(in.CurrentDoc)
+			in.Periods = []ledger.Period{soft}
+			in.PreparedByPerson = tc.byPerson
+			_, err := Plan(in)
+			if tc.ok && err != nil {
+				t.Fatalf("plan: %v", err)
+			}
+			if !tc.ok && (err == nil || !strings.Contains(err.Error(), "PERIOD_SOFT_CLOSED")) {
+				t.Fatalf("plan = %v, want PERIOD_SOFT_CLOSED", err)
+			}
+		})
+	}
+}

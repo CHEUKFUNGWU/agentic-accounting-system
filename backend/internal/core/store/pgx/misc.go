@@ -3,7 +3,9 @@ package pgx
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgconn"
 	"strings"
 
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/store"
@@ -121,11 +123,15 @@ func (s *Store) AuditLogs(ctx context.Context, q store.AuditQuery) ([]store.Audi
 }
 
 // receiptsMissing reports the "table absent" error of the current schema.
+// It matches SQLSTATE 42P01 (undefined_table) on command_receipts itself,
+// so another missing relation or column is not mistaken for the receipts
+// table (REQ-0035 review P3-7).
 func receiptsMissing(err error) bool {
-	if err == nil {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
 		return false
 	}
-	return strings.Contains(err.Error(), "does not exist")
+	return pgErr.Code == "42P01" && strings.Contains(pgErr.Message, "command_receipts")
 }
 
 // receiptSelect is the command_receipts read list with created_at cast.

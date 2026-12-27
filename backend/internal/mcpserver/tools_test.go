@@ -65,6 +65,10 @@ func newToolDeps(t *testing.T) (*Dependencies, string) {
 		currency, accounting_standard, tax_id, reporting_status, created_at)
 		VALUES ('AU-OPC-01', 'Fixture Entity', 'OPC_LIMITED', 'AU', 'AUD', 'AASB_TIER2',
 		'51824753556', 'READY', '2026-10-01 00:00:00')`)
+	// Posting needs a stored period (REQ-0035 review P2-4).
+	seed(`INSERT INTO fiscal_periods (period_id, entity_code, period_code, fiscal_year, period_number,
+		start_date, end_date, status, created_at) VALUES ('AU-OPC-01:2026-10', 'AU-OPC-01', '2026-10',
+		2026, 10, '2026-10-01', '2026-10-31', 'OPEN', '2026-10-01 00:00:00')`)
 	chart := []struct{ code, name, typ, fs, balance string }{
 		{"1110", "Cash", "ASSET", "CASH", "DEBIT"},
 		{"1210", "Receivables", "ASSET", "AR", "DEBIT"},
@@ -157,9 +161,17 @@ var humanApprover = posting.Approver{PrincipalID: "human-cpa", PrincipalKey: "cp
 func seedDraft(t *testing.T, d *Dependencies, id, status, preparerKey string, lines [][2]string, evidenceSHA string) voucher.Snapshot {
 	t.Helper()
 	entryLines := make([]map[string]any, 0, len(lines))
+	// A line marked "" is a debit and any other mark a credit. When no line
+	// is marked, the last line is the credit, so the seeded entry balances
+	// against its 80/80 header (the posting invariants refuse anything else,
+	// REQ-0035 review P2-3).
+	anyCredit := false
+	for _, pair := range lines {
+		anyCredit = anyCredit || pair[1] != ""
+	}
 	for i, pair := range lines {
 		debit, credit := "0.0000", "0.0000"
-		if pair[1] == "" {
+		if pair[1] == "" && (anyCredit || i < len(lines)-1) {
 			debit = "80.0000"
 		} else {
 			credit = "80.0000"
@@ -425,6 +437,10 @@ func TestReverseVoucherRules(t *testing.T) {
 	if mirrorID == "" {
 		t.Fatal("no reversal draft linked to jv-posted")
 	}
+	// REQ-0035 review P3-8: the answer names the new draft.
+	if got, _ := res.(*Obj).Get("journal_id"); got != mirrorID {
+		t.Fatalf("reverse result journal_id = %v, want the new draft %s", got, mirrorID)
+	}
 	snap, err := d.Store.Journal(context.Background(), mirrorID)
 	if err != nil {
 		t.Fatalf("mirror draft missing: %v", err)
@@ -656,8 +672,30 @@ func TestExceptionsFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	if by, _ := resolved.(*Obj).Get("resolved_by"); by != "finance-manager-01" {
-		t.Fatalf("resolved_by = %v", by)
+	// REQ-0035 review P2-22: the agent's resolve is a proposal; the
+	// exception stays OPEN for a person to close.
+	if by, _ := resolved.(*Obj).Get("proposed_by"); by != "finance-manager-01" {
+		t.Fatalf("proposed_by = %v", by)
+	}
+	if st, _ := resolved.(*Obj).Get("status"); st != "OPEN" {
+		t.Fatalf("status after an agent's resolve = %v, want OPEN", st)
+	}
+	open, err := d.Store.ListExceptions(context.Background(), store.ExceptionsQuery{Status: "OPEN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stillOpen := false
+	for _, e := range open {
+		if e.ExceptionID == "fixed-id-001" {
+			stillOpen = true
+		}
+	}
+	if !stillOpen {
+		t.Fatalf("an agent's resolve closed the exception")
+	}
+	proposals, err := d.Store.ExceptionProposals(context.Background(), DefaultEntity)
+	if err != nil || len(proposals) != 1 || proposals[0].Note != "已按 AUD 入帳" || proposals[0].ProposedByPosition != "FINANCE_MANAGER" {
+		t.Fatalf("proposals = %+v, %v", proposals, err)
 	}
 }
 
@@ -841,5 +879,48 @@ func TestReviewP113ToolsStayInTheDefaultEntity(t *testing.T) {
 	}
 	if _, err := call(t, d, "FINANCE_MANAGER", "resolve_exception", map[string]any{"exception_id": hk.ExceptionID, "note": "done"}); refusalCode(err) != CodeExceptionNotFound {
 		t.Errorf("resolve_exception on another entity = %v, want %s", err, CodeExceptionNotFound)
+	}
+}
+
+// REQ-0035 review P3-9: an empty voucher is visible only to its creator,
+// and the account ledger fills a blank line memo with the voucher's memo
+// only for a voucher the caller may open.
+func TestReviewP39ReadsFailClosed(t *testing.T) {
+	empty := voucher.Snapshot{"lines": rawOf([]any{}), "created_by_principal_key": rawOf("ap-clerk-01")}
+	clerk := Session{Position: positions.POSITIONS["AP_CLERK"], PrincipalKey: "ap-clerk-01"}
+	other := Session{Position: positions.POSITIONS["CASHIER"], PrincipalKey: "cashier-01"}
+	if !voucherVisible(clerk, empty) || voucherVisible(other, empty) {
+		t.Fatal("an empty voucher must be visible to its creator only")
+	}
+
+	d, _ := newToolDeps(t)
+	ctx := context.Background()
+	seedDraft(t, d, "jv-memo", "PENDING_CHECKER", "cashier-01", [][2]string{{"6100", ""}, {"1110", ""}}, TestSHA)
+	snap, err := d.Store.Journal(ctx, "jv-memo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap["lines"] = rawOf([]map[string]any{
+		{"line_number": 1, "account_code": "6100", "account_name": "", "debit": "80.0000", "credit": "0.0000", "memo": ""},
+		{"line_number": 2, "account_code": "1110", "account_name": "", "debit": "0.0000", "credit": "80.0000", "memo": ""},
+	})
+	snap["memo"] = rawOf("bank fee for the director")
+	if _, err := d.Store.SaveJournal(ctx, store.SaveJournalCommand{Entry: snap, At: "2026-10-12T08:30:00+00:00"}); err != nil {
+		t.Fatal(err)
+	}
+	postDraft(t, d, "jv-memo")
+	memoSeen := func(position string) bool {
+		res, err := call(t, d, position, "get_account_ledger", map[string]any{"account_code": "6100"})
+		if err != nil {
+			t.Fatalf("%s ledger: %v", position, err)
+		}
+		text, _ := EncodeResult(res)
+		return strings.Contains(text, "bank fee for the director")
+	}
+	if memoSeen("AP_CLERK") {
+		t.Fatal("the payables accountant read the memo of a voucher it cannot open")
+	}
+	if !memoSeen("GL_ACCOUNTANT") {
+		t.Fatal("the chief accountant lost the voucher memo")
 	}
 }

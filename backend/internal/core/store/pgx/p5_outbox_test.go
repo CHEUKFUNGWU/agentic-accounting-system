@@ -77,5 +77,12 @@ func TestP5OutboxFailsClosedOnPre0009Database(t *testing.T) {
 	if _, err := provider.UpTo(ctx, 8); err != nil {
 		t.Fatalf("UpTo(8): %v", err)
 	}
-	storetest.AssertOutboxFailsClosed(t, st, func() error { return st.SeedEntity(ctx, "E1") })
+	storetest.AssertOutboxFailsClosed(t, st, func() error {
+		if err := st.SeedEntity(ctx, "E1"); err != nil {
+			return err
+		}
+		// Posting needs a stored period (REQ-0035 review P2-4).
+		_, err := st.EnsurePeriod(ctx, "E1", "2026-10", storetest.SuiteAt)
+		return err
+	})
 }

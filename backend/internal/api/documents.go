@@ -51,7 +51,12 @@ func formValue(r *http.Request, key string) (string, bool) {
 }
 
 func (s *Server) handleCreateDocument(w http.ResponseWriter, r *http.Request) {
+	limitUpload(w, r)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		if uploadTooLarge(err) {
+			writeDetail(w, 413, "FILE_TOO_LARGE: 單一單據上限 15 MB。")
+			return
+		}
 		writeDetail(w, 400, err.Error())
 		return
 	}
@@ -92,7 +97,7 @@ func (s *Server) handleCreateDocument(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, 400, "INVALID_DOC_TYPE: '"+docType+"'")
 		return
 	}
-	content, err := io.ReadAll(file)
+	content, err := io.ReadAll(io.LimitReader(file, maxUploadBytes+1))
 	if err != nil {
 		internalServerError(w)
 		return
@@ -101,7 +106,7 @@ func (s *Server) handleCreateDocument(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, 400, "EMPTY_FILE: 檔案是空的。")
 		return
 	}
-	if len(content) > 15*1024*1024 {
+	if len(content) > maxUploadBytes {
 		writeDetail(w, 413, "FILE_TOO_LARGE: 單一單據上限 15 MB。")
 		return
 	}

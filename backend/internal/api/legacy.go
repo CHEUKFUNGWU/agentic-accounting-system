@@ -251,9 +251,9 @@ func (s *Server) handleReportingAJE(w http.ResponseWriter, r *http.Request) {
 		AggregateID: ajeID, Payload: compactMapJSON(ajeRecord), CreatedAt: pyISO(now),
 	}
 	res, err := s.deps.Store.ProposeAJE(r.Context(), store.ProposeAJECommand{
-		ReceiptKey: store.ReceiptKey{PrincipalKey: makerKey, EntityCode: entityCode, PayloadHash: payloadHash},
+		ReceiptKey: s.receiptFor(r, makerKey, entityCode),
 		Entry:      entry, LogRow: compactMapJSON(ajeRecord), Event: &event,
-		Outcome: compactMapJSON(outcome), At: pyISO(now),
+		Outcome: compactMapJSON(withPayloadHash(outcome, payloadHash)), At: pyISO(now),
 	})
 	if err != nil {
 		storeErrorResponse(w, err)
@@ -262,6 +262,10 @@ func (s *Server) handleReportingAJE(w http.ResponseWriter, r *http.Request) {
 	var storedOutcome map[string]any
 	if err := json.Unmarshal(res.Outcome, &storedOutcome); err != nil {
 		internalServerError(w)
+		return
+	}
+	if ae := checkReplay(res.Replayed, storedOutcome, payloadHash); ae != nil {
+		writeAPIError(w, ae)
 		return
 	}
 	pack, ae := s.reportPackMap(r.Context(), entityCode, "2026-10")
@@ -339,7 +343,10 @@ func (s *Server) handlePersonalExpenseSplit(w http.ResponseWriter, r *http.Reque
 		{"gross_amount_paid", false, "2200.0000"},
 		{"tax_rate", false, "0.10"},
 		{"business_use_pct", false, "0.70"},
-		{"evidence_uri", false, "s3://agentic-evidence-vault/2026/10/mixed-receipt-101.pdf"},
+		// No default evidence: the reference defaulted to a sample URI, so a
+		// request with no receipt passed the evidence rule (REQ-0035 review
+		// P2-10).
+		{"evidence_uri", false, ""},
 	}, map[string]any(body))
 	if len(details) > 0 {
 		writeAPIError(w, errValidation(details))
@@ -408,6 +415,13 @@ func (s *Server) handlePersonalExpenseSplit(w http.ResponseWriter, r *http.Reque
 		writeDetail(w, 400, "EVIDENCE_REQUIRED_VIOLATION: Every agentic journal proposal must include at least one immutable evidence URI.")
 		return
 	}
+	// The evidence must be a document uploaded to this entity, not free
+	// text (REQ-0035 review P2-10).
+	if doc, err := s.deps.Store.Document(r.Context(), vals["evidence_uri"]); err != nil ||
+		doc.EntityCode != entityCode || strings.HasPrefix(doc.Status, "VOID") {
+		writeDetail(w, 400, "EVIDENCE_NOT_FOUND: evidence_uri must name a document uploaded to "+entityCode+".")
+		return
+	}
 	onePointZero, _ := money.Parse("1.0000")
 	divisor := onePointZero.Add(rate)
 	quotient, err := gross.Div(divisor)
@@ -467,7 +481,6 @@ func (s *Server) handlePersonalExpenseSplit(w http.ResponseWriter, r *http.Reque
 		lineNo++
 	}
 	rawLines = append(rawLines, map[string]any{"line_number": lineNo, "account_code": "1110", "debit": "0.0000", "credit": gross.String(), "memo": "Paid from Business Bank Account"})
-
 	proposed := make([]positions.ProposedLine, 0, len(rawLines))
 	for _, l := range rawLines {
 		code, _ := l["account_code"].(string)
@@ -479,6 +492,17 @@ func (s *Server) handlePersonalExpenseSplit(w http.ResponseWriter, r *http.Reque
 			TxDebit:          dr, TxCredit: cr, FuncDebit: dr, FuncCredit: cr,
 			Memo: fmt.Sprint(l["memo"]),
 		})
+	}
+	// Every line must sit in what the caller may write through the split
+	// (REQ-0035 review P2-10, SRC-0033): the payables accountant's scope plus
+	// 2190 and 1110 for this entry, or a position whose scope covers all.
+	splitCodes := make([]string, 0, len(proposed))
+	for _, l := range proposed {
+		splitCodes = append(splitCodes, l.AccountCode)
+	}
+	if outside := positions.ExpenseSplitOutOfScope(p.Position, splitCodes); len(outside) > 0 {
+		writeDetail(w, 403, "ACCOUNT_OUT_OF_SCOPE: "+strings.Join(outside, ", ")+" is outside "+p.Position.PositionID+"'s scope for the expense split.")
+		return
 	}
 	maker, ae := s.makerIdentity(r.Context(), p)
 	if ae != nil {
@@ -558,9 +582,9 @@ func (s *Server) handlePersonalExpenseSplit(w http.ResponseWriter, r *http.Reque
 		AggregateID: journalID, Payload: compactMapJSON(splitEntry), CreatedAt: pyISO(now),
 	}
 	res, err := s.deps.Store.ProposePersonalSplit(r.Context(), store.ProposePersonalSplitCommand{
-		ReceiptKey: store.ReceiptKey{PrincipalKey: makerKey, EntityCode: entityCode, PayloadHash: payloadHash},
+		ReceiptKey: s.receiptFor(r, makerKey, entityCode),
 		Entry:      entry, LogRow: compactMapJSON(splitEntry), Event: &event,
-		Outcome: compactMapJSON(outcome), At: pyISO(now),
+		Outcome: compactMapJSON(withPayloadHash(outcome, payloadHash)), At: pyISO(now),
 	})
 	if err != nil {
 		storeErrorResponse(w, err)
@@ -569,6 +593,10 @@ func (s *Server) handlePersonalExpenseSplit(w http.ResponseWriter, r *http.Reque
 	var storedOutcome map[string]any
 	if err := json.Unmarshal(res.Outcome, &storedOutcome); err != nil {
 		internalServerError(w)
+		return
+	}
+	if ae := checkReplay(res.Replayed, storedOutcome, payloadHash); ae != nil {
+		writeAPIError(w, ae)
 		return
 	}
 	pack, ae := s.reportPackMap(r.Context(), entityCode, "2026-10")
