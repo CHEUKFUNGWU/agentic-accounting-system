@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -49,5 +50,21 @@ func TestReviewP311ErrorsOriginsCookies(t *testing.T) {
 	}
 	if a, b := attrs(set.Header().Get("Set-Cookie")), attrs(clear.Header().Get("Set-Cookie")); a != b {
 		t.Fatalf("cleared cookie attributes %q differ from the set cookie's %q", b, a)
+	}
+}
+
+// REQ-0035 review P3-5: the lock event payload stays valid JSON whatever
+// the signer's name holds.
+func TestReviewP35LockEventPayloadIsMarshalled(t *testing.T) {
+	raw, err := lockEventPayload(`Griffin "CPA" \ Wu`, "2026-10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]string
+	if err := json.Unmarshal(raw, &out); err != nil || out["signed_by"] != `Griffin "CPA" \ Wu` || out["period"] != "2026-10" {
+		t.Fatalf("payload %s = %v (%v)", raw, out, err)
+	}
+	if string(raw) != `{"signed_by":"Griffin \"CPA\" \\ Wu","period":"2026-10"}` {
+		t.Fatalf("payload %s, want the recorded key order", raw)
 	}
 }

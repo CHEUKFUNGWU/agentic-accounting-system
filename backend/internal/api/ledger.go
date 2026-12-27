@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -434,10 +435,17 @@ func (s *Server) handleReportingLock(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, http.StatusBadRequest, res.Reason)
 		return
 	}
+	// The payload is marshalled, not concatenated, so a quote or backslash
+	// in a display name cannot break or extend it (REQ-0035 review P3-5).
+	payload, err := lockEventPayload(p.Row.DisplayName, period)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
 	event := &store.OutboxEvent{
 		EventID: s.deps.newID(), EventType: "period.reviewed_and_locked",
 		EntityCode: entity, AggregateID: entity + "-" + period,
-		Payload:   []byte(`{"signed_by":"` + p.Row.DisplayName + `","period":"` + period + `"}`),
+		Payload:   payload,
 		CreatedAt: pyISO(s.deps.now()),
 	}
 	if err := s.deps.Store.SetReportingStatus(r.Context(), entity, "REVIEWED_AND_LOCKED", event); err != nil {
@@ -509,4 +517,19 @@ func (s *Server) handleOpenPeriod(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "SUCCESS", "period": ledger.ViewOf(period)})
+}
+
+// lockEventPayload is the period.reviewed_and_locked payload, keys in the
+// recorded order.
+func lockEventPayload(signedBy, period string) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(struct {
+		SignedBy string `json:"signed_by"`
+		Period   string `json:"period"`
+	}{signedBy, period}); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
