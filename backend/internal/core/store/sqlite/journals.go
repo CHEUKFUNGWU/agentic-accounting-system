@@ -238,32 +238,12 @@ func (s *Store) SaveJournal(ctx context.Context, cmd store.SaveJournalCommand) (
 			return err
 		}
 		if cmd.Receipt != nil {
-			ts, err := toTS(cmd.At)
+			stored, replayed, err := putReceiptTx(tx, cmd.Receipt, cmd.At)
 			if err != nil {
-				return fmt.Errorf("sqlite: journal receipt created_at: %w", err)
+				return err
 			}
-			key := cmd.Receipt.Key
-			res, err := tx.exec(`INSERT OR IGNORE INTO command_receipts
-				(receipt_key, principal_key, entity_code, payload_hash, command_id, outcome_json, created_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?)`,
-				key.String(), key.PrincipalKey, key.EntityCode, key.PayloadHash,
-				key.PayloadHash, string(cmd.Receipt.Outcome), ts)
-			if err != nil {
-				if receiptsMissing(err) {
-					return store.ErrReceiptsTableMissing
-				}
-				return fmt.Errorf("sqlite: journal receipt put: %w", err)
-			}
-			inserted, err := res.RowsAffected()
-			if err != nil {
-				return fmt.Errorf("sqlite: journal receipt put: %w", err)
-			}
-			if inserted == 0 {
-				var stored string
-				if err := tx.queryRow(`SELECT outcome_json FROM command_receipts WHERE receipt_key = ?`, key.String()).Scan(&stored); err != nil {
-					return fmt.Errorf("sqlite: journal receipt read: %w", err)
-				}
-				result = store.SaveJournalResult{Replayed: true, Outcome: []byte(stored)}
+			if replayed {
+				result = store.SaveJournalResult{Replayed: true, Outcome: stored}
 				return nil
 			}
 		}
@@ -1007,4 +987,38 @@ func (s *Store) VerifyChain(ctx context.Context, entityCode string) (positions.C
 	// created_at strings, so normalize them first for a chronological order
 	// across mixed storage forms.
 	return report, nil
+}
+
+// putReceiptTx inserts a command receipt if absent inside the command's
+// transaction. When the key already exists it returns the stored outcome and
+// replayed=true, and the caller writes nothing else.
+func putReceiptTx(tx *writeTx, r *store.SaveReceipt, at string) ([]byte, bool, error) {
+	ts, err := toTS(at)
+	if err != nil {
+		return nil, false, fmt.Errorf("sqlite: receipt created_at: %w", err)
+	}
+	key := r.Key
+	res, err := tx.exec(`INSERT OR IGNORE INTO command_receipts
+		(receipt_key, principal_key, entity_code, payload_hash, command_id, outcome_json, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		key.String(), key.PrincipalKey, key.EntityCode, key.PayloadHash,
+		key.PayloadHash, string(r.Outcome), ts)
+	if err != nil {
+		if receiptsMissing(err) {
+			return nil, false, store.ErrReceiptsTableMissing
+		}
+		return nil, false, fmt.Errorf("sqlite: receipt put: %w", err)
+	}
+	inserted, err := res.RowsAffected()
+	if err != nil {
+		return nil, false, fmt.Errorf("sqlite: receipt put: %w", err)
+	}
+	if inserted > 0 {
+		return nil, false, nil
+	}
+	var stored string
+	if err := tx.queryRow(`SELECT outcome_json FROM command_receipts WHERE receipt_key = ?`, key.String()).Scan(&stored); err != nil {
+		return nil, false, fmt.Errorf("sqlite: receipt read: %w", err)
+	}
+	return []byte(stored), true, nil
 }

@@ -31,9 +31,22 @@ func (s *Store) RaiseException(ctx context.Context, cmd store.RaiseExceptionComm
 	if rec.Status == "" {
 		rec.Status = "OPEN"
 	}
+	// The replay answer leaves the transaction committed, so the call's
+	// audit row is kept.
+	var replay *store.ReplayedCommand
 	err = withWrite(ctx, s, func(tx *writeTx) error {
 		if err := appendAuditTx(tx, cmd.Audit); err != nil {
 			return err
+		}
+		if cmd.Receipt != nil {
+			stored, replayed, err := putReceiptTx(tx, cmd.Receipt, cmd.At)
+			if err != nil {
+				return err
+			}
+			if replayed {
+				replay = &store.ReplayedCommand{Outcome: stored}
+				return nil
+			}
 		}
 		var journalID any
 		if rec.JournalID != nil {
@@ -52,6 +65,9 @@ func (s *Store) RaiseException(ctx context.Context, cmd store.RaiseExceptionComm
 	})
 	if err != nil {
 		return store.Exception{}, err
+	}
+	if replay != nil {
+		return store.Exception{}, replay
 	}
 	rec.CreatedAt = cmd.At
 	return rec, nil

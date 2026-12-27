@@ -1453,3 +1453,36 @@ func testChainBlockIsUnique(t *testing.T, newStore func(t *testing.T) store.Stor
 		t.Fatal("two sealed entries of one entity took chain position 1")
 	}
 }
+
+// testRaiseExceptionReceiptReplays (REQ-0035 review P2-19): a raise that
+// carries a receipt already recorded opens no second exception and answers
+// with the first outcome.
+func testRaiseExceptionReceiptReplays(t *testing.T, newStore func(t *testing.T) store.Store) {
+	ctx := context.Background()
+	st, _ := open(t, newStore)
+	receipt := &store.SaveReceipt{Key: store.ReceiptKey{PrincipalKey: "ap-clerk-01", EntityCode: "E1", PayloadHash: "k1"},
+		Outcome: []byte(`{"exception_id":"EXC-R1"}`)}
+	raise := func(id string) error {
+		_, err := st.RaiseException(ctx, store.RaiseExceptionCommand{
+			Record: store.Exception{ExceptionID: id, EntityCode: "E1", Subject: "retry",
+				RaisedByPrincipalKey: "ap-clerk-01", RaisedByPosition: "AP_CLERK"},
+			At: "2026-10-15T09:00:00Z", Receipt: receipt,
+		})
+		return err
+	}
+	if err := raise("EXC-R1"); err != nil {
+		t.Fatalf("first raise: %v", err)
+	}
+	err := raise("EXC-R2")
+	var replay *store.ReplayedCommand
+	if !errors.As(err, &replay) || string(replay.Outcome) != `{"exception_id":"EXC-R1"}` {
+		t.Fatalf("second raise = %v, want the first outcome replayed", err)
+	}
+	all, err := st.ListExceptions(ctx, store.ExceptionsQuery{EntityCode: "E1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 || all[0].ExceptionID != "EXC-R1" {
+		t.Fatalf("exceptions = %+v, want only EXC-R1", all)
+	}
+}

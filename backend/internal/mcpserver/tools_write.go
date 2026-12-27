@@ -172,15 +172,11 @@ func create_voucher(ctx context.Context, d *Dependencies, args map[string]json.R
 	// BL-36: no voucher_no on a draft — the number is allocated at posting
 	// under the store's unique allocation (the divergence from the
 	// reference's draft-time number, owner decision SRC-0027).
-	if _, err := d.Store.SaveJournal(ctx, store.SaveJournalCommand{Entry: draft, At: isoOf(d.now())}); err != nil {
-		return nil, err
-	}
-
 	nextStep := "attach_evidence（提交複核前必須有原始單據）"
 	if len(evidence) > 0 {
 		nextStep = "submit_voucher"
 	}
-	return NewObj(
+	response := NewObj(
 		"journal_id", journalID,
 		// BL-36 divergence: the reference served the draft-time number here.
 		"voucher_no", nil,
@@ -188,7 +184,32 @@ func create_voucher(ctx context.Context, d *Dependencies, args map[string]json.R
 		"total_debit", totalDR.String(),
 		"attachment_count", len(evidence),
 		"next_step", nextStep,
-	), nil
+	)
+	return d.saveDraftOnce(ctx, sess, "create_voucher", entityCode, args, draft, response)
+}
+
+// saveDraftOnce saves a tool's draft, under its idempotency receipt when
+// the call sent an idempotency_key (REQ-0035 review P2-19): a replay
+// returns the first call's answer and saves nothing.
+func (d *Dependencies) saveDraftOnce(ctx context.Context, sess Session, tool, entity string,
+	args map[string]json.RawMessage, draft voucher.Snapshot, response any) (any, error) {
+	cmd := store.SaveJournalCommand{Entry: draft, At: isoOf(d.now())}
+	receipt := toolReceiptFor(sess, tool, entity, args)
+	if receipt != nil {
+		save, err := receipt.save(response)
+		if err != nil {
+			return nil, err
+		}
+		cmd.Receipt = save
+	}
+	res, err := d.Store.SaveJournal(ctx, cmd)
+	if err != nil {
+		return nil, err
+	}
+	if res.Replayed {
+		return receipt.replay(res.Outcome)
+	}
+	return response, nil
 }
 
 // sortedBases renders the BASES set the refusal lists (sorted, as the
@@ -664,16 +685,14 @@ func reverse_voucher(ctx context.Context, d *Dependencies, args map[string]json.
 		"ai_confidence_score":      rawOf("1.0000"),
 		"ai_reasoning_summary":     rawOf(""),
 	}
-	if _, err := d.Store.SaveJournal(ctx, store.SaveJournalCommand{Entry: draft, At: isoOf(d.now())}); err != nil {
-		return nil, err
-	}
-	return NewObj(
+	response := NewObj(
 		// BL-36 divergence: the draft carries no number until posting.
 		"voucher_no", nil,
 		"reverses", snapOptString(snap, "voucher_no"),
 		"status", "DRAFT",
 		"message", "已建立沖銷憑證（原憑證不會被刪除或修改）。提交後仍需複核。",
-	), nil
+	)
+	return d.saveDraftOnce(ctx, sess, "reverse_voucher", entityCode, args, draft, response)
 }
 
 // ---------------------------------------------------------------------------

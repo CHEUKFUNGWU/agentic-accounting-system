@@ -328,7 +328,9 @@ func (a auditingStore) RaiseException(ctx context.Context, cmd store.RaiseExcept
 	}
 	cmd.Audit = rec
 	res, err := a.Store.RaiseException(ctx, cmd)
-	if err == nil {
+	// A replay from an idempotency receipt commits the audit row too.
+	var replay *store.ReplayedCommand
+	if err == nil || errors.As(err, &replay) {
 		call.written = true
 	}
 	return res, err

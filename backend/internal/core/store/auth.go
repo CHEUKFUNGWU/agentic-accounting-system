@@ -51,7 +51,20 @@ type RaiseExceptionCommand struct {
 	At     string
 	// Audit is the tool call's audit row, written in the same transaction.
 	Audit *AuditRecord
+	// Receipt, when set, makes the raise idempotent (REQ-0035 review
+	// P2-19): a present receipt writes no exception and the call returns a
+	// *ReplayedCommand carrying the first outcome. The audit row is still
+	// written.
+	Receipt *SaveReceipt
 }
+
+// ReplayedCommand is the answer of a command whose receipt already existed:
+// nothing was written and Outcome is the first execution's stored outcome.
+type ReplayedCommand struct {
+	Outcome []byte
+}
+
+func (e *ReplayedCommand) Error() string { return "store: command replayed from its receipt" }
 
 // ExceptionsQuery filters get_exceptions. Empty strings mean "no filter".
 type ExceptionsQuery struct {

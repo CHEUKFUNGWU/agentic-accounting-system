@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/store"
@@ -82,14 +83,30 @@ func raise_exception(ctx context.Context, d *Dependencies, args map[string]json.
 	if journalID != "" {
 		record.JournalID = &journalID
 	}
-	if _, err := d.Store.RaiseException(ctx, store.RaiseExceptionCommand{Record: record, At: isoOf(d.now())}); err != nil {
-		return nil, err
-	}
-	return NewObj(
+	response := NewObj(
 		"exception_id", record.ExceptionID,
 		"status", "OPEN",
 		"message", "已交給人處理。不確定時不要猜——升級比編一個看起來合理的分錄安全。",
-	), nil
+	)
+	cmd := store.RaiseExceptionCommand{Record: record, At: isoOf(d.now())}
+	// An idempotency_key makes a retried raise answer with the first
+	// exception instead of opening a second (REQ-0035 review P2-19).
+	receipt := toolReceiptFor(sess, "raise_exception", entityCode, args)
+	if receipt != nil {
+		save, err := receipt.save(response)
+		if err != nil {
+			return nil, err
+		}
+		cmd.Receipt = save
+	}
+	if _, err := d.Store.RaiseException(ctx, cmd); err != nil {
+		var replay *store.ReplayedCommand
+		if receipt != nil && errors.As(err, &replay) {
+			return receipt.replay(replay.Outcome)
+		}
+		return nil, err
+	}
+	return response, nil
 }
 
 // list_exceptions ports _list_exceptions.
