@@ -86,13 +86,17 @@ func New(path string, opts Options) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The database holds password hashes and session digests: on a shared
+	// machine only the owner may read it (REQ-0035 review P2-28). SQLite
+	// creates the -wal and -shm files with the database's mode.
+	ownerOnly(path)
 	evidence := opts.EvidenceDir
 	if evidence == "" {
 		evidence = filepath.Join(filepath.Dir(path), "attachments")
 	}
 	// The reference's attachment_root creates the directory on first use;
 	// creating it at open keeps the evidence root observable for backup.
-	if err := os.MkdirAll(evidence, 0o755); err != nil {
+	if err := os.MkdirAll(evidence, 0o700); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("sqlite: evidence dir: %w", err)
 	}
@@ -182,4 +186,14 @@ func constraintErr(err error) bool {
 	}
 	// modernc.org/sqlite surfaces constraint violations with this suffix.
 	return strings.Contains(err.Error(), "constraint failed")
+}
+
+// ownerOnly narrows a database file and its -wal and -shm files to the
+// owner. Missing files are skipped; an in-memory path has none.
+func ownerOnly(path string) {
+	for _, f := range []string{path, path + "-wal", path + "-shm"} {
+		if _, err := os.Stat(f); err == nil {
+			_ = os.Chmod(f, 0o600)
+		}
+	}
 }

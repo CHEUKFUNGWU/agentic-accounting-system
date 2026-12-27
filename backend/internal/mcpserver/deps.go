@@ -131,7 +131,7 @@ func (d *Dependencies) SaveAttachment(entityCode, filename string, content []byt
 	sum := store.TokenDigest(string(content))
 	stored := sum[:16] + "-" + safeFilename(filename)
 	dir := filepath.Join(d.EvidenceRoot, entityCode)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("mcpserver: evidence dir: %w", err)
 	}
 	target := filepath.Join(dir, stored)
@@ -140,7 +140,7 @@ func (d *Dependencies) SaveAttachment(entityCode, filename string, content []byt
 			return nil, toolerrf(CodeDocumentHashMismatch, "Existing evidence bytes differ.")
 		}
 	} else {
-		if err := os.WriteFile(target, content, 0o644); err != nil {
+		if err := os.WriteFile(target, content, 0o600); err != nil {
 			return nil, fmt.Errorf("mcpserver: evidence write: %w", err)
 		}
 	}

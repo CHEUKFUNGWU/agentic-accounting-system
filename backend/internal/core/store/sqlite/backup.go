@@ -20,7 +20,7 @@ import (
 // file is copied beside it. The reference's defect (backend/app/main.py) was
 // the missing evidence half.
 func (s *Store) Backup(ctx context.Context, targetDir string) (store.BackupReport, error) {
-	if err := os.MkdirAll(targetDir, 0o755); err != nil {
+	if err := os.MkdirAll(targetDir, 0o700); err != nil {
 		return store.BackupReport{}, fmt.Errorf("sqlite: backup target: %w", err)
 	}
 	dbFile := filepath.Join(targetDir, filepath.Base(s.path))
@@ -36,6 +36,11 @@ func (s *Store) Backup(ctx context.Context, targetDir string) (store.BackupRepor
 	if _, err := s.db.ExecContext(ctx, fmt.Sprintf("VACUUM INTO '%s'", strings.ReplaceAll(tmpFile, "'", "''"))); err != nil {
 		_ = os.Remove(tmpFile)
 		return store.BackupReport{}, fmt.Errorf("sqlite: VACUUM INTO: %w", err)
+	}
+	// The copy holds password hashes too (REQ-0035 review P2-28).
+	if err := os.Chmod(tmpFile, 0o600); err != nil {
+		_ = os.Remove(tmpFile)
+		return store.BackupReport{}, fmt.Errorf("sqlite: backup mode: %w", err)
 	}
 	if err := syncFile(tmpFile); err != nil {
 		_ = os.Remove(tmpFile)
@@ -76,7 +81,7 @@ func (s *Store) Restore(ctx context.Context, backup store.BackupRef, target stor
 		return store.RestoreReport{}, fmt.Errorf("sqlite: restore: the target is the database this store has open; restore into a closed database")
 	}
 	dir := filepath.Dir(target.DBFile)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return store.RestoreReport{}, fmt.Errorf("sqlite: restore target: %w", err)
 	}
 	stage, err := os.MkdirTemp(dir, ".restore-stage-")
@@ -199,7 +204,7 @@ func samePath(a, b string) (bool, error) {
 // replaceTree moves a staged tree into place, keeping the old tree until the
 // new one is in.
 func replaceTree(staged, dst string) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return err
 	}
 	old := ""
@@ -264,14 +269,14 @@ func copyTree(src, dst string) (int, error) {
 	entries, err := os.ReadDir(src)
 	if err != nil {
 		if os.IsNotExist(err) {
-			if err := os.MkdirAll(dst, 0o755); err != nil {
+			if err := os.MkdirAll(dst, 0o700); err != nil {
 				return 0, err
 			}
 			return 0, nil
 		}
 		return 0, err
 	}
-	if err := os.MkdirAll(dst, 0o755); err != nil {
+	if err := os.MkdirAll(dst, 0o700); err != nil {
 		return 0, err
 	}
 	count := 0
@@ -303,7 +308,7 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	defer in.Close()
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(dst), ".restore-*")

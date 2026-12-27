@@ -95,14 +95,14 @@ type openedStore struct {
 // openStore creates the data directories, opens SQLite or PostgreSQL and
 // applies the migrations.
 func openStore(ctx context.Context, cfg storeConfig) (openedStore, error) {
-	if err := os.MkdirAll(*cfg.dataDir, 0o755); err != nil {
+	if err := os.MkdirAll(*cfg.dataDir, 0o700); err != nil {
 		return openedStore{}, fmt.Errorf("data dir: %w", err)
 	}
 	evidence := *cfg.evidenceDir
 	if evidence == "" {
 		evidence = filepath.Join(*cfg.dataDir, "attachments")
 	}
-	if err := os.MkdirAll(evidence, 0o755); err != nil {
+	if err := os.MkdirAll(evidence, 0o700); err != nil {
 		return openedStore{}, fmt.Errorf("evidence dir: %w", err)
 	}
 	var (

@@ -8,6 +8,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// canHideInput reports whether this build can switch terminal echo off.
+const canHideInput = true
+
 // isTerminal reports whether f is an interactive terminal.
 func isTerminal(f *os.File) bool {
 	_, err := unix.IoctlGetTermios(int(f.Fd()), ioctlGetTermios)

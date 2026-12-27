@@ -82,20 +82,15 @@ func ResetPassword(ctx context.Context, st store.Store, key, reason, password st
 	if err != nil {
 		return err
 	}
-	err = st.ResetPrincipalSecret(ctx, p.PrincipalID, hash)
+	// The password change, the session revocation and the audit event are
+	// one transaction (REQ-0035 review P2-28): a failure leaves the old
+	// password, the sessions and the audit trail as they were.
+	err = st.ResetPassword(ctx, store.ResetPasswordCommand{
+		PrincipalID: p.PrincipalID, PasswordHash: hash, At: now,
+		Event: store.AuthEvent{Event: "PASSWORD_RESET", PrincipalKey: key, Detail: reason, OccurredAt: now},
+	})
 	if store.KindOf(err) == store.KindPrincipalSecretNotFound {
 		return refuse("Account has no password; use create-user for initial enrollment.")
 	}
-	if err != nil {
-		return err
-	}
-	if err := st.TerminateSessions(ctx, p.PrincipalID, now); err != nil {
-		return fmt.Errorf("password changed, but revoking sessions failed (rerun terminate after fixing the store): %w", err)
-	}
-	if err := st.AppendAuthEvent(ctx, store.AuthEvent{
-		Event: "PASSWORD_RESET", PrincipalKey: key, Detail: reason, OccurredAt: now,
-	}); err != nil {
-		return fmt.Errorf("password changed and sessions revoked, but the audit event failed: %w", err)
-	}
-	return nil
+	return err
 }

@@ -488,43 +488,47 @@ func (s *Store) SetPrincipalStatus(ctx context.Context, principalID, status stri
 }
 
 func (s *Store) ResetPrincipalSecret(ctx context.Context, principalID, newHash string) error {
-	return withWrite(ctx, s, func(tx *writeTx) error {
-		res, err := tx.exec(`UPDATE principal_secrets SET password_hash = ? WHERE principal_id = ?`,
-			newHash, principalID)
-		if err != nil {
-			return fmt.Errorf("sqlite: secret reset: %w", err)
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return fmt.Errorf("sqlite: secret reset: %w", err)
-		}
-		if n != 1 {
-			// The reference looks the principal up first ("Unknown principal
-			// key."), then its secret ("Account has no password; use
-			// create-user for initial enrollment.").
-			var one int
-			if err := tx.queryRow(`SELECT 1 FROM principals WHERE principal_id = ?`, principalID).Scan(&one); err != nil {
-				if err == sql.ErrNoRows {
-					return store.NotFound(store.KindPrincipalNotFound, "Principal '"+principalID+"'")
-				}
-				return fmt.Errorf("sqlite: principal lookup: %w", err)
+	return withWrite(ctx, s, func(tx *writeTx) error { return resetSecretTx(tx, principalID, newHash) })
+}
+
+func resetSecretTx(tx *writeTx, principalID, newHash string) error {
+	res, err := tx.exec(`UPDATE principal_secrets SET password_hash = ? WHERE principal_id = ?`,
+		newHash, principalID)
+	if err != nil {
+		return fmt.Errorf("sqlite: secret reset: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("sqlite: secret reset: %w", err)
+	}
+	if n != 1 {
+		// The reference looks the principal up first ("Unknown principal
+		// key."), then its secret ("Account has no password; use
+		// create-user for initial enrollment.").
+		var one int
+		if err := tx.queryRow(`SELECT 1 FROM principals WHERE principal_id = ?`, principalID).Scan(&one); err != nil {
+			if err == sql.ErrNoRows {
+				return store.NotFound(store.KindPrincipalNotFound, "Principal '"+principalID+"'")
 			}
-			return store.NotFound(store.KindPrincipalSecretNotFound, "Principal secret '"+principalID+"'")
+			return fmt.Errorf("sqlite: principal lookup: %w", err)
 		}
-		return nil
-	})
+		return store.NotFound(store.KindPrincipalSecretNotFound, "Principal secret '"+principalID+"'")
+	}
+	return nil
 }
 
 // TerminateSessions is auth_cli's session revocation: every session of the
 // principal is stamped, exactly as the reference's unconditional UPDATE.
 func (s *Store) TerminateSessions(ctx context.Context, principalID string, now int64) error {
-	return withWrite(ctx, s, func(tx *writeTx) error {
-		if _, err := tx.exec(`UPDATE auth_sessions SET revoked_at = ? WHERE principal_id = ?`,
-			now, principalID); err != nil {
-			return fmt.Errorf("sqlite: terminate sessions: %w", err)
-		}
-		return nil
-	})
+	return withWrite(ctx, s, func(tx *writeTx) error { return terminateSessionsTx(tx, principalID, now) })
+}
+
+func terminateSessionsTx(tx *writeTx, principalID string, now int64) error {
+	if _, err := tx.exec(`UPDATE auth_sessions SET revoked_at = ? WHERE principal_id = ?`,
+		now, principalID); err != nil {
+		return fmt.Errorf("sqlite: terminate sessions: %w", err)
+	}
+	return nil
 }
 
 // SeedPrincipals is seed_principals: insert-if-absent by principal_key, one
@@ -564,4 +568,23 @@ func (s *Store) Principals(ctx context.Context) ([]store.Principal, error) {
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// ResetPassword changes a password, revokes the principal's sessions and
+// records the audit event in one transaction (REQ-0035 review P2-28): the
+// three writes commit or roll back together.
+func (s *Store) ResetPassword(ctx context.Context, cmd store.ResetPasswordCommand) error {
+	eventID, err := authEventID(cmd.Event)
+	if err != nil {
+		return err
+	}
+	return withWrite(ctx, s, func(tx *writeTx) error {
+		if err := resetSecretTx(tx, cmd.PrincipalID, cmd.PasswordHash); err != nil {
+			return err
+		}
+		if err := terminateSessionsTx(tx, cmd.PrincipalID, cmd.At); err != nil {
+			return err
+		}
+		return insertAuthEventTx(tx, cmd.Event, eventID)
+	})
 }

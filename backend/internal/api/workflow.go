@@ -316,7 +316,7 @@ func (s *Server) saveAttachment(entity, filename string, content []byte, content
 		root = filepath.Join(s.dataDir(), "attachments")
 	}
 	dir := filepath.Join(root, entity)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	sum := sha256.Sum256(content)
@@ -336,7 +336,7 @@ func (s *Server) saveAttachment(entity, filename string, content []byte, content
 		if string(existing) != string(content) {
 			return nil, fmt.Errorf("DOCUMENT_HASH_MISMATCH: Existing evidence bytes differ.")
 		}
-	} else if err := os.WriteFile(target, content, 0o644); err != nil {
+	} else if err := os.WriteFile(target, content, 0o600); err != nil {
 		return nil, err
 	}
 	if contentType == "" {

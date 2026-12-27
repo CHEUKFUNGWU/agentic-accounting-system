@@ -87,6 +87,7 @@ func RunSuite(t *testing.T, newStore func(t *testing.T) store.Store) {
 	t.Run("PostAfterSignOffRefuses", func(t *testing.T) { testPostAfterSignOffRefuses(t, newStore) })
 	t.Run("RaiseExceptionReceiptReplays", func(t *testing.T) { testRaiseExceptionReceiptReplays(t, newStore) })
 	t.Run("ExceptionProposalsWaitForAPerson", func(t *testing.T) { testExceptionProposalsWaitForAPerson(t, newStore) })
+	t.Run("ResetPasswordIsOneTransaction", func(t *testing.T) { testResetPasswordIsOneTransaction(t, newStore) })
 	t.Run("ChainBlockIsUnique", func(t *testing.T) { testChainBlockIsUnique(t, newStore) })
 	t.Run("AuthLookups", func(t *testing.T) { testAuthLookups(t, newStore) })
 	t.Run("BackupRestoreRoundTrip", func(t *testing.T) { testBackupRestore(t, newStore) })

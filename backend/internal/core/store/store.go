@@ -224,6 +224,9 @@ type Store interface {
 	SetPrincipalStatus(ctx context.Context, principalID, status string) error
 	ResetPrincipalSecret(ctx context.Context, principalID, newHash string) error
 	TerminateSessions(ctx context.Context, principalID string, now int64) error
+	// ResetPassword is reset-password's three writes in one transaction
+	// (REQ-0035 review P2-28).
+	ResetPassword(ctx context.Context, cmd ResetPasswordCommand) error
 	SeedPrincipals(ctx context.Context, rows []Principal) error // insert-if-absent by principal_key
 	Principals(ctx context.Context) ([]Principal, error)        // ORDER BY principal_key
 
@@ -693,4 +696,13 @@ type AuditQuery struct {
 	Tool         string
 	PrincipalKey string
 	Limit        int
+}
+
+// ResetPasswordCommand changes a principal's password hash, revokes its
+// sessions at At and appends Event, all in one transaction.
+type ResetPasswordCommand struct {
+	PrincipalID  string
+	PasswordHash string
+	At           int64
+	Event        AuthEvent
 }
