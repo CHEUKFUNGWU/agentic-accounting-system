@@ -493,6 +493,17 @@ func (s *Server) handlePersonalExpenseSplit(w http.ResponseWriter, r *http.Reque
 			Memo: fmt.Sprint(l["memo"]),
 		})
 	}
+	// Every line must sit in what the caller may write through the split
+	// (REQ-0035 review P2-10, SRC-0033): the payables accountant's scope plus
+	// 2190 and 1110 for this entry, or a position whose scope covers all.
+	splitCodes := make([]string, 0, len(proposed))
+	for _, l := range proposed {
+		splitCodes = append(splitCodes, l.AccountCode)
+	}
+	if outside := positions.ExpenseSplitOutOfScope(p.Position, splitCodes); len(outside) > 0 {
+		writeDetail(w, 403, "ACCOUNT_OUT_OF_SCOPE: "+strings.Join(outside, ", ")+" is outside "+p.Position.PositionID+"'s scope for the expense split.")
+		return
+	}
 	maker, ae := s.makerIdentity(r.Context(), p)
 	if ae != nil {
 		writeAPIError(w, ae)
