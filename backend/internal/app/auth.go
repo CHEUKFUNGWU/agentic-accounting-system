@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"github.com/CHEUKFUNGUWU/agentic-accounting-system/backend/internal/core/domain/positions"
 
 	"golang.org/x/crypto/argon2"
 
@@ -40,8 +41,13 @@ func HashPassword(password string) (string, error) {
 // tooling and the REST fixture factory. An empty password provisions an
 // agent principal; a non-empty password provisions a human principal.
 func ProvisionPrincipal(ctx context.Context, st store.Store, key, name, positionID, password string, now int64) (string, error) {
-	if positionID != "ADMIN" && positionID != "FOUNDER_DIRECTOR" && positionID != "CPA_ADVISOR" {
-		// agents allowed anywhere else
+	// The position must exist, and a position only a person may hold takes
+	// a password (REQ-0035 review P3-17: this check was an empty block).
+	if _, ok := positions.POSITIONS[positionID]; !ok {
+		return "", refuse("Unknown position '" + positionID + "'.")
+	}
+	if humanOnlyPositions[positionID] && password == "" {
+		return "", refuse("This position requires a human login.")
 	}
 	hash := ""
 	if password != "" {

@@ -1358,3 +1358,59 @@ func TestReviewP24APersonOpensAPeriod(t *testing.T) {
 		t.Fatalf("opening an invalid period = %d, want 400", code)
 	}
 }
+
+// REQ-0035 review P3-17: an amortization schedule recognizes once per
+// period, not once ever, and a workspace saved without preferences takes a
+// preferences update.
+func TestReviewP317MonolithEdges(t *testing.T) {
+	hooks := &apitest.Hooks{}
+	base, provision := newTestServer(t, apitest.Options{
+		FixedNow: time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC), DataDir: t.TempDir(), Case: "review-p317",
+		Principals: reviewPrincipals, Hooks: hooks,
+	})
+	for _, p := range reviewPrincipals {
+		pw := ""
+		if p.IsHuman {
+			pw = "pw"
+		}
+		if err := provision(context.Background(), p.PrincipalKey, pw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cpa := humanCaller(t, base, "fm-human")
+	cpa.workspace()
+	st := hooks.Store.(store.Store)
+	ctx := context.Background()
+	edit := func(change func(map[string]any)) {
+		payload, receipts, rev, err := st.LoadWorkspace(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var state map[string]any
+		dec := json.NewDecoder(bytes.NewReader(payload))
+		dec.UseNumber()
+		if err := dec.Decode(&state); err != nil {
+			t.Fatal(err)
+		}
+		change(state)
+		raw, _ := json.Marshal(state)
+		if ok, err := st.SaveWorkspace(ctx, store.SaveWorkspaceCommand{ExpectedRevision: rev, Payload: raw, Receipts: receipts}); err != nil || !ok {
+			t.Fatalf("save: %v %v", ok, err)
+		}
+	}
+	if code, body := cpa.do("close.amortize", map[string]any{"id": "SCH-DEF-01"}); code != 200 {
+		t.Fatalf("first recognition = %d %v", code, body)
+	}
+	if code, _ := cpa.do("close.amortize", map[string]any{"id": "SCH-DEF-01"}); code != 409 {
+		t.Fatalf("second recognition in one period = %d, want 409", code)
+	}
+	edit(func(state map[string]any) { state["period"] = "2026-11" })
+	if code, body := cpa.do("close.amortize", map[string]any{"id": "SCH-DEF-01"}); code != 200 {
+		t.Fatalf("next period's recognition = %d %v, want 200", code, body)
+	}
+
+	edit(func(state map[string]any) { delete(state, "preferences") })
+	if code, body := cpa.do("preferences.update", map[string]any{"theme": "dark"}); code != 200 {
+		t.Fatalf("preferences update without preferences = %d %v", code, body)
+	}
+}

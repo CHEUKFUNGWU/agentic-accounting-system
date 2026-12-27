@@ -1931,7 +1931,10 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 		period, _ := state["period"].(string)
 		remainingRaw, _ := record["remainingMonths"].(json.Number)
 		remainingMonths, _ := remainingRaw.Int64()
-		if last == period || record["status"] == "Posted Q4" || remainingMonths <= 0 {
+		// One recognition per period while months remain. The "Posted Q4"
+		// status the first run sets no longer blocks every later period
+		// (REQ-0035 review P3-17).
+		if last == period || remainingMonths <= 0 {
 			return wsErr("ALREADY_POSTED: This schedule has no recognition due this period.", 409)
 		}
 		monthly, _ := wsMoney(record["monthlyRecognition"], false, false)
@@ -2164,7 +2167,13 @@ func (s *MonolithService) applyCommand(state map[string]any, action string, p ma
 				return wsErr("INVALID_PREFERENCE: " + key)
 			}
 		}
+		// A workspace saved without preferences gets the map here instead
+		// of panicking on a nil map (REQ-0035 review P3-17).
 		prefs, _ := state["preferences"].(map[string]any)
+		if prefs == nil {
+			prefs = map[string]any{}
+			state["preferences"] = prefs
+		}
 		for key, value := range p {
 			prefs[key] = value
 		}
