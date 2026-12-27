@@ -188,10 +188,17 @@ func run() error {
 	root.Handle("/api/", apiHandler)
 	root.Handle("/mcp/", mcpMux)
 
+	// Read and idle limits (REQ-0035 review P3-12). No WriteTimeout: event
+	// streams stay open for as long as the client listens.
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           root,
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       2 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
+	}
+	if msg := plainHTTPWarning(*addr); msg != "" {
+		log.Print(msg)
 	}
 	// Open event streams end at shutdown instead of holding it for its
 	// whole timeout (REQ-0035 review P2-26).
