@@ -122,7 +122,8 @@ func receiptsMissing(err error) bool {
 	if err == nil {
 		return false
 	}
-	return strings.Contains(err.Error(), "no such table")
+	// Only the receipts table itself (REQ-0035 review P3-7).
+	return strings.Contains(err.Error(), "no such table: command_receipts")
 }
 
 func (s *Store) PutReceipt(ctx context.Context, cmd store.PutReceiptCommand) (store.Receipt, bool, error) {
