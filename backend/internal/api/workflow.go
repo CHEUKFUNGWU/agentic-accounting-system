@@ -256,10 +256,13 @@ func (s *Server) makerIdentity(ctx context.Context, p *Principal) (positions.Age
 	return id, nil
 }
 
-func (s *Server) controlAccounts(ctx context.Context, entity string) map[string]bool {
+// controlAccounts lists the entity's control accounts. A read failure is
+// an error, never an empty set: an empty set would skip the control-account
+// separation (REQ-0035 review P2-24).
+func (s *Server) controlAccounts(ctx context.Context, entity string) (map[string]bool, error) {
 	rows, err := s.deps.Store.TrialBalance(ctx, entity)
 	if err != nil {
-		return map[string]bool{}
+		return nil, err
 	}
 	out := map[string]bool{}
 	for _, r := range rows {
@@ -267,7 +270,7 @@ func (s *Server) controlAccounts(ctx context.Context, entity string) map[string]
 			out[r.AccountCode] = true
 		}
 	}
-	return out
+	return out, nil
 }
 
 func (s *Server) accountNames(ctx context.Context, entity string) (map[string]string, *apiError) {

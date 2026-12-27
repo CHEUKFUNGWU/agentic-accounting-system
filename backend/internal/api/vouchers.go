@@ -230,7 +230,10 @@ func (s *Server) handleCreateVoucher(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	accountingDate := vals["accounting_date"]
-	if ent, err := s.deps.Store.Entity(r.Context(), entityCode); err == nil && ent.ReportingStatus == "REVIEWED_AND_LOCKED" {
+	if locked, err := s.deps.Store.Entity(r.Context(), entityCode); err != nil {
+		entityReadFailed(w, err, entityCode)
+		return
+	} else if locked.ReportingStatus == "REVIEWED_AND_LOCKED" {
 		writeDetail(w, 400, "PERIOD_LOCKED: 該賬套已簽核封存，不可再新增憑證。")
 		return
 	}
@@ -603,9 +606,20 @@ func (s *Server) handleSubmitVoucher(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entity := snapStr(snap, "entity_code")
-	control := s.controlAccounts(r.Context(), entity)
+	control, err := s.controlAccounts(r.Context(), entity)
+	if err != nil {
+		internalServerError(w)
+		return
+	}
+	// A failed entity read refuses the submit instead of treating the
+	// entity as unlocked (REQ-0035 review P2-24).
 	periodStatus := positions.PeriodOpen
-	if ent, err := s.deps.Store.Entity(r.Context(), entity); err == nil && ent.ReportingStatus == "REVIEWED_AND_LOCKED" {
+	ent, err := s.deps.Store.Entity(r.Context(), entity)
+	if err != nil {
+		entityReadFailed(w, err, entity)
+		return
+	}
+	if ent.ReportingStatus == "REVIEWED_AND_LOCKED" {
 		periodStatus = positions.PeriodLocked
 	}
 	evidenceRaw := snap["evidence_uris"]
@@ -1127,4 +1141,15 @@ func (s *Server) handleReviewJournal(w http.ResponseWriter, r *http.Request) {
 		out["note"] = res.Note
 	}
 	writeJSON(w, 200, out)
+}
+
+// entityReadFailed answers a failed entity read (REQ-0035 review P2-24):
+// an unknown entity is the client's error, any other failure the server's.
+// Neither lets the write continue as if the entity were unlocked.
+func entityReadFailed(w http.ResponseWriter, err error, entityCode string) {
+	if store.KindOf(err) == store.KindEntityNotFound {
+		writeDetail(w, 404, "ENTITY_NOT_FOUND: '"+entityCode+"'")
+		return
+	}
+	internalServerError(w)
 }
