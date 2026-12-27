@@ -231,6 +231,10 @@ func (w *noStoreWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
+// Unwrap lets http.ResponseController reach the connection (the event
+// stream clears its read deadline through it).
+func (w *noStoreWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 func (w *noStoreWriter) Flush() {
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()

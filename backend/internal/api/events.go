@@ -32,6 +32,9 @@ func (s *Server) handleEventsStream(w http.ResponseWriter, r *http.Request) {
 	for _, e := range baseline {
 		seen[e.EventID] = true
 	}
+	// The server's ReadTimeout bounds reading a request; a stream outlives
+	// it, so its read deadline is cleared (REQ-0035 review P3-12).
+	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	markSkipNoStore(w)
 	w.WriteHeader(http.StatusOK)

@@ -56,6 +56,10 @@ Each fix has a test that fails without the fix, except where the table says the 
 | P3-15 net profit check was a tautology | Balance-sheet-implied profit compared with P&L profit | `pack_us_margin` recording |
 | P3-17 Monolith and provisioning edges | Amortization once per period; missing preferences map created; provisioning checks the position | `TestReviewP317MonolithEdges`, `TestReviewP317ProvisionChecksThePosition` |
 
+## Self-review
+
+A review of the branch on three axes (spec, standards, controls) found one issue to fix: P3-12's new `ReadTimeout` could have cut open event streams. The stream now clears its read deadline through `http.ResponseController` (`noStoreWriter` gains `Unwrap`); `TestReviewP312StreamOutlivesReadTimeout` pins the outcome, and it also passed without the change on Go 1.27. Noted, not changed: posting now needs a stored period and the seed opens 2026-09 to 2026-12, but only the REST route opens later periods; the frontend and CLI have no way yet.
+
 ## Not done
 
 - **P3-3:** reads do not set the tenant. No policy exists and `WithTenant` has no caller; scoping reads needs every PostgreSQL read to run in a tenant transaction, which belongs with the work that adds the policies.

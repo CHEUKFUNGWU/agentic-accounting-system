@@ -62,3 +62,42 @@ func TestReviewP226EventStreamsEnd(t *testing.T) {
 		t.Fatal("a stream kept running after its credential stopped resolving")
 	}
 }
+
+// REQ-0035 review P3-12: the server's ReadTimeout does not cut an open
+// event stream.
+func TestReviewP312StreamOutlivesReadTimeout(t *testing.T) {
+	s := New(&Dependencies{Store: streamStore{}, EventPollInterval: time.Hour})
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = r.WithContext(context.WithValue(r.Context(), principalKey{}, &Principal{}))
+		s.handleEventsStream(&noStoreWriter{ResponseWriter: w, path: r.URL.Path}, r)
+	}))
+	srv.Config.ReadTimeout = 200 * time.Millisecond
+	srv.Start()
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/api/v1/events/stream")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	ended := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 64)
+		for {
+			if _, err := resp.Body.Read(buf); err != nil {
+				ended <- err
+				return
+			}
+		}
+	}()
+	select {
+	case err := <-ended:
+		t.Fatalf("the stream ended after the read timeout: %v", err)
+	case <-time.After(800 * time.Millisecond):
+	}
+	s.CloseStreams()
+	select {
+	case <-ended:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the stream did not end at CloseStreams")
+	}
+}
