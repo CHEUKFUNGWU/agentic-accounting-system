@@ -37,13 +37,31 @@ func (s *Server) handleEventsStream(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	ticker := time.NewTicker(15 * time.Millisecond)
+	// The stream reads the outbox every eventPollInterval (it read every
+	// 15ms before REQ-0035 review P2-26), rechecks the caller's session or
+	// credential every second so a logout or revocation ends it, and ends
+	// when the server shuts down.
+	interval := s.deps.eventPollInterval()
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	recheckEvery := int(time.Second / interval)
+	if recheckEvery < 1 {
+		recheckEvery = 1
+	}
+	ticks := 0
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.streams.Done():
+			return
 		case <-ticker.C:
+			ticks++
+			if ticks%recheckEvery == 0 {
+				if _, ok := s.currentPrincipal(discardWriter{}, r); !ok {
+					return
+				}
+			}
 			rows, err := s.deps.Store.RecentOutboxEvents(ctx, 1000)
 			if err != nil {
 				return
@@ -51,13 +69,17 @@ func (s *Server) handleEventsStream(w http.ResponseWriter, r *http.Request) {
 			// rows are newest-first; publish oldest-first so frame order is
 			// commit order.
 			var fresh []store.OutboxEventRow
+			window := make(map[string]bool, len(rows))
 			for i := len(rows) - 1; i >= 0; i-- {
+				window[rows[i].EventID] = true
 				if !seen[rows[i].EventID] {
 					fresh = append(fresh, rows[i])
 				}
 			}
+			// Only the current window can hold an unseen event, so seen
+			// keeps that window and no more (it grew without bound).
+			seen = window
 			for _, row := range fresh {
-				seen[row.EventID] = true
 				if !inAgentScope(p, row.EntityCode) {
 					continue
 				}
@@ -84,3 +106,11 @@ func (s *Server) handleEventsStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
+
+// discardWriter answers the stream's session recheck, whose refusal is not
+// sent: the stream simply ends.
+type discardWriter struct{}
+
+func (discardWriter) Header() http.Header         { return http.Header{} }
+func (discardWriter) Write(b []byte) (int, error) { return len(b), nil }
+func (discardWriter) WriteHeader(int)             {}

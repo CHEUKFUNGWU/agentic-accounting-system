@@ -30,6 +30,22 @@ type Dependencies struct {
 	// Orchestrator dispatches committed outbox deliveries after mutations.
 	// The composition root wires it (nil means no dispatcher attached).
 	Orchestrator *orchestrator.Orchestrator
+	// DispatchNudge, when set, replaces the synchronous DispatchOnce after
+	// each write request: the composition root hands it a non-blocking
+	// signal to its delivery worker, so a write's answer never waits on
+	// webhook delivery (REQ-0035 review P2-27). Tests leave it nil and keep
+	// the synchronous dispatch their recordings expect.
+	DispatchNudge func()
+	// EventPollInterval is how often an event stream reads the outbox
+	// (default 250ms; REQ-0035 review P2-26).
+	EventPollInterval time.Duration
+}
+
+func (d *Dependencies) eventPollInterval() time.Duration {
+	if d.EventPollInterval > 0 {
+		return d.EventPollInterval
+	}
+	return 250 * time.Millisecond
 }
 
 func (d *Dependencies) now() time.Time {
@@ -58,13 +74,23 @@ type Server struct {
 	journalMu    sync.RWMutex
 	journalCache map[string]any
 	journalOrder []string
+	// streams ends every open event stream when the server shuts down
+	// (REQ-0035 review P2-26): http.Server.Shutdown waits for handlers, and
+	// a stream never returns by itself.
+	streams      context.Context
+	closeStreams context.CancelFunc
 }
 
 func New(d *Dependencies) *Server {
 	s := &Server{deps: d, mux: chi.NewRouter(), journalCache: map[string]any{}}
+	s.streams, s.closeStreams = context.WithCancel(context.Background())
 	s.routes()
 	return s
 }
+
+// CloseStreams ends every open event stream. The composition root registers
+// it with http.Server.RegisterOnShutdown.
+func (s *Server) CloseStreams() { s.closeStreams() }
 
 // HydrateJournals is sync_state_from_db's journal half: it loads the
 // journals already in the database into the wire cache once at process
@@ -119,9 +145,13 @@ func (s *Server) Handler() http.Handler {
 			r = r.WithContext(context.WithValue(r.Context(), principalKey{}, p))
 		}
 		s.mux.ServeHTTP(ow, r)
-		if s.deps.Orchestrator != nil && r.Method != http.MethodGet && r.Method != http.MethodHead &&
-			strings.HasPrefix(r.URL.Path, "/api/v1/") {
-			_, _ = s.deps.Orchestrator.DispatchOnce(r.Context())
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && strings.HasPrefix(r.URL.Path, "/api/v1/") {
+			switch {
+			case s.deps.DispatchNudge != nil:
+				s.deps.DispatchNudge()
+			case s.deps.Orchestrator != nil:
+				_, _ = s.deps.Orchestrator.DispatchOnce(r.Context())
+			}
 		}
 	})
 	// CORS mirrors the reference's CORSMiddleware (credentials on, explicit
