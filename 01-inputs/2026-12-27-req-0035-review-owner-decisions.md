@@ -102,6 +102,14 @@ The assistant's messages are preserved as shown to the owner; the owner's replie
 
    > 修完就merge
 
+9. 2026-12-28 02:52. Assistant, after the P2/P3 pull request was merged:
+
+   > 我建議先做建立會計期間的指令，因為種子資料只建到 2026-12，1 月 1 日起所有過帳都會被拒絕。
+
+   Owner, 02:53:
+
+   > 做會計期間的指令
+
 ## Decisions
 
 Observed, from the replies above:
@@ -117,6 +125,7 @@ Observed, from the replies above:
 - P2-4: posting into a period that has not been created is refused; a soft-closed period takes only adjustments made by a person.
 - P2-10: 2190 and 1110 are added to the scope of the role that records the personal expense split, and the split's scope is enforced.
 - The P2 and P3 work paused after P2-17 and after P2-28 at the owner's word, and the P2/P3 pull request is merged once the rest of P3 is fixed.
+- P2-4 follow-up: a command opens accounting periods, since the seed stops at 2026-12.
 
 Inferred by the assistant, not stated by the owner:
 
@@ -124,5 +133,7 @@ Inferred by the assistant, not stated by the owner:
 - P1-13 names entity isolation for every principal. Because the reviewing CPA reads every entity of the group, the fix holds agents to `AU-OPC-01` and leaves people's access to every entity until REQ-0003.
 - P2-4 says "adjustments made by a person". The assistant reads an adjustment as an entry in the `AJE_MONTH_END` or `RJE_RECLASS` layer whose creator's principal row is a person, and added an endpoint for a person to open a period, since posting now needs one.
 - P2-10 says "the role that records the entry". The assistant gave 2190 and 1110 to the payables accountant for the split only, leaving its scope for other vouchers unchanged, so the bank account stays with the cashier elsewhere.
+
+- The period command (`aasd periods open`) opens months only, at most 12 in one run, never opens future months by itself, and leaves a stored period of any status as it is. Like `aasd auth` it is a local operator command with no principal of its own; agents have no route to it. The owner named none of these limits.
 
 These decisions do not change REQ-0035's status.
