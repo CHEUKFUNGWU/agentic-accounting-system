@@ -46,6 +46,7 @@
    "path": "/api/v1/reporting/aje",
    "json": {
     "entity_code": "AU-OPC-01",
+    "period": "2026-10",
     "debit_account_code": "6100",
     "credit_account_code": "2110",
     "amount": "1500.0000",

@@ -95,6 +95,10 @@ func (s *Server) handleReportingAJE(w http.ResponseWriter, r *http.Request) {
 	}
 	vals, details := parseStringModel(body, []stringFieldSpec{
 		{"entity_code", false, "AU-OPC-01"},
+		// The period the adjustment books into, required: the entrance used
+		// to book every AJE into 2026-10 (REQ-0037 gap 2, decision E4).
+		{"period", true, ""},
+		{"accounting_date", false, ""},
 		{"debit_account_code", true, ""},
 		{"credit_account_code", true, ""},
 		{"amount", true, ""},
@@ -124,14 +128,18 @@ func (s *Server) handleReportingAJE(w http.ResponseWriter, r *http.Request) {
 		internalServerError(w)
 		return
 	}
-	periodCode := "2026-10"
-	// The reference's monthly day-28 convention, derived from period_bounds.
+	periodCode := vals["period"]
 	span, err := ledger.PeriodBounds(periodCode)
 	if err != nil {
 		writeDetail(w, 400, ledgerErrorMessage(err))
 		return
 	}
-	accountingDate := span.End[:7] + "-28"
+	// A month-end adjustment lands on the period's last day unless the
+	// request names a day inside the period.
+	accountingDate := vals["accounting_date"]
+	if accountingDate == "" {
+		accountingDate = span.End
+	}
 	if _, err := ledger.ValidatePostingDate(accountingDate, &periodCode); err != nil {
 		writeDetail(w, 400, ledgerErrorMessage(err))
 		return
@@ -183,13 +191,10 @@ func (s *Server) handleReportingAJE(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, 400, "Debit and credit accounts must differ.")
 		return
 	}
-	periods, err := s.deps.Store.Periods(r.Context(), entityCode)
-	if err != nil {
-		internalServerError(w)
-		return
-	}
-	if _, err := ledger.AssertWritable(entityCode, periodCode, &accountingDate, periods); err != nil {
-		writeDetail(w, 400, ledgerErrorMessage(err))
+	// The posting gate's period rule, checked before the proposal is saved:
+	// a soft-closed month takes a person's adjustment and refuses an
+	// agent's (REQ-0037 gap 3, REQ-0035 review P2-4).
+	if !s.assertDraftPostable(w, r.Context(), entityCode, periodCode, accountingDate, p.Row.IsHuman) {
 		return
 	}
 	now := s.deps.now()
@@ -242,7 +247,8 @@ func (s *Server) handleReportingAJE(w http.ResponseWriter, r *http.Request) {
 		"note": "調整分錄現在是一張憑證，需要複核後才會進到調整分錄欄位並反映在報表。",
 	}
 	payloadHash := sha256Hex(compactMapJSON(map[string]any{
-		"entity_code": entityCode, "debit_account_code": vals["debit_account_code"],
+		"entity_code": entityCode, "period": periodCode, "accounting_date": accountingDate,
+		"debit_account_code":  vals["debit_account_code"],
 		"credit_account_code": vals["credit_account_code"], "amount": vals["amount"],
 		"memo": vals["memo"], "statement_ref": vals["statement_ref"],
 	}))
@@ -268,13 +274,14 @@ func (s *Server) handleReportingAJE(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, ae)
 		return
 	}
-	pack, ae := s.reportPackMap(r.Context(), entityCode, "2026-10")
-	if ae != nil {
-		writeAPIError(w, ae)
-		return
-	}
 	resp := map[string]any{"aje_result": storedOutcome}
 	if p.Position.ReadAllAccounts {
+		// The pack of the period the adjustment books into.
+		pack, ae := s.reportPackMap(r.Context(), entityCode, periodCode)
+		if ae != nil {
+			writeAPIError(w, ae)
+			return
+		}
 		resp["reporting_pack"] = pack
 	}
 	writeJSON(w, 200, resp)
@@ -599,13 +606,21 @@ func (s *Server) handlePersonalExpenseSplit(w http.ResponseWriter, r *http.Reque
 		writeAPIError(w, ae)
 		return
 	}
-	pack, ae := s.reportPackMap(r.Context(), entityCode, "2026-10")
-	if ae != nil {
-		writeAPIError(w, ae)
-		return
-	}
 	resp := map[string]any{"maker_result": storedOutcome}
 	if p.Position.ReadAllAccounts {
+		// The pack of the split's own period, which a replay reads from the
+		// stored journal (REQ-0037 decision E3).
+		splitPeriod := periodCode
+		if j, ok := storedOutcome["journal"].(map[string]any); ok {
+			if stored, ok := j["period"].(string); ok && stored != "" {
+				splitPeriod = stored
+			}
+		}
+		pack, ae := s.reportPackMap(r.Context(), entityCode, splitPeriod)
+		if ae != nil {
+			writeAPIError(w, ae)
+			return
+		}
 		resp["reporting_pack"] = pack
 	}
 	writeJSON(w, 200, resp)

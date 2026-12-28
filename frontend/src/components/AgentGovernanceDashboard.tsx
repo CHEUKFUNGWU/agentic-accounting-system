@@ -174,6 +174,7 @@ export const AgentGovernanceDashboard: React.FC = () => {
   }) => {
     const res = await postAdjustingScheduleEntry({
       entity_code: entityCode,
+      period,
       debit_account_code: params.debitAccountCode,
       credit_account_code: params.creditAccountCode,
       amount: params.amount,

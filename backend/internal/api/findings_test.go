@@ -138,7 +138,7 @@ func TestBL28IngressReplayIsIdempotent(t *testing.T) {
 	if j1 != j2 {
 		t.Fatalf("replayed split journal = %v, want first %v", j2, j1)
 	}
-	aje := map[string]any{"entity_code": "AU-OPC-01", "debit_account_code": "6100", "credit_account_code": "2110",
+	aje := map[string]any{"entity_code": "AU-OPC-01", "period": "2026-10", "debit_account_code": "6100", "credit_account_code": "2110",
 		"amount": "1500.0000", "memo": "Accrued external CPA review fee", "statement_ref": "AP"}
 	a1, ao1 := doJSONKey(t, http.MethodPost, base+"/api/v1/reporting/aje", token, "", "aje-bl28", aje)
 	a2, ao2 := doJSONKey(t, http.MethodPost, base+"/api/v1/reporting/aje", token, "", "aje-bl28", aje)
@@ -216,7 +216,7 @@ func TestBL07RESTMutationResponsesDoNotLeakReportingPack(t *testing.T) {
 	if _, leaked := out["reporting_pack"]; leaked {
 		t.Fatalf("split response leaked reporting_pack to an AP clerk")
 	}
-	aje := map[string]any{"entity_code": "AU-OPC-01", "debit_account_code": "6100", "credit_account_code": "2110",
+	aje := map[string]any{"entity_code": "AU-OPC-01", "period": "2026-10", "debit_account_code": "6100", "credit_account_code": "2110",
 		"amount": "1500.0000", "memo": "Accrued external CPA review fee", "statement_ref": "AP"}
 	resp, out = doJSON(t, http.MethodPost, base+"/api/v1/reporting/aje", token, "", aje)
 	if resp.StatusCode != 200 {
