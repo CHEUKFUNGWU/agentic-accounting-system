@@ -605,6 +605,7 @@ export async function triggerMixedExpenseSplit(params: {
 
 export async function postAdjustingScheduleEntry(params: {
   entity_code: string;
+  period: string;
   debit_account_code: string;
   credit_account_code: string;
   amount: string;

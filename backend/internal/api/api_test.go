@@ -78,14 +78,18 @@ func TestRESTGolden(t *testing.T) {
 }
 
 func newTestServer(t testing.TB, o apitest.Options) (string, func(ctx context.Context, key, password string) error) {
-	return newServerWith(t, o, false)
+	return newServerWith(t, o, false, nil)
 }
 
 func newPGTestServer(t testing.TB, o apitest.Options) (string, func(ctx context.Context, key, password string) error) {
-	return newServerWith(t, o, true)
+	return newServerWith(t, o, true, nil)
 }
 
-func newServerWith(t testing.TB, o apitest.Options, postgres bool) (string, func(ctx context.Context, key, password string) error) {
+// newServerWith starts a test server over a fresh store. wrap, when set,
+// wraps the store the server reads and writes through (a test's view of a
+// state no command can reach yet); the orchestrator and the hooks keep the
+// unwrapped store.
+func newServerWith(t testing.TB, o apitest.Options, postgres bool, wrap func(store.Store) store.Store) (string, func(ctx context.Context, key, password string) error) {
 	dataDir := o.DataDir
 	evidenceRoot := filepath.Join(dataDir, "attachments")
 	var st store.Store
@@ -100,8 +104,12 @@ func newServerWith(t testing.TB, o apitest.Options, postgres bool) (string, func
 		_ = st.Close()
 		t.Fatalf("migrate: %v", err)
 	}
+	served := st
+	if wrap != nil {
+		served = wrap(st)
+	}
 	deps := &Dependencies{
-		Store: st, EvidenceRoot: evidenceRoot, DBPath: dbPath,
+		Store: served, EvidenceRoot: evidenceRoot, DBPath: dbPath,
 		Now:          func() time.Time { return o.FixedNow },
 		Orchestrator: orchestrator.New(st, orchestrator.Options{Now: func() time.Time { return o.FixedNow }}),
 	}

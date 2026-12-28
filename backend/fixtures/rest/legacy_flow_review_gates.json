@@ -43,6 +43,7 @@
    "path": "/api/v1/reporting/aje",
    "json": {
     "entity_code": "AU-OPC-01",
+    "period": "2026-10",
     "debit_account_code": "6100",
     "credit_account_code": "2110",
     "amount": "1500.0000",
@@ -164,7 +165,7 @@
     "action": "AWAITING_CPA",
     "entry_status": "AWAITING_CPA",
     "journal": {
-     "accounting_date": "2026-10-28",
+     "accounting_date": "2026-10-31",
      "ai_confidence_score": "1.0000",
      "ai_reasoning_summary": "Month-end adjusting entry (AP). Awaiting review.",
      "approved_by_principal_id": "<uuid>",
@@ -245,7 +246,7 @@
    "body": {
     "journals": [
      {
-      "accounting_date": "2026-10-28",
+      "accounting_date": "2026-10-31",
       "ai_confidence_score": "1.0000",
       "ai_reasoning_summary": "Month-end adjusting entry (AP). Awaiting review.",
       "approved_by_principal_id": "<uuid>",
@@ -328,7 +329,7 @@
     "entry_hash": "<hash>",
     "entry_status": "POSTED",
     "journal": {
-     "accounting_date": "2026-10-28",
+     "accounting_date": "2026-10-31",
      "ai_confidence_score": "1.0000",
      "ai_reasoning_summary": "Month-end adjusting entry (AP). Awaiting review.",
      "approved_by_principal_id": "dddddddd-dddd-dddd-dddd-dddddddd0001",
@@ -408,7 +409,7 @@
    "body": {
     "journals": [
      {
-      "accounting_date": "2026-10-28",
+      "accounting_date": "2026-10-31",
       "ai_confidence_score": "1.0000",
       "ai_reasoning_summary": "Month-end adjusting entry (AP). Awaiting review.",
       "approved_by_principal_id": "dddddddd-dddd-dddd-dddd-dddddddd0001",

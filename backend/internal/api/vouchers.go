@@ -230,25 +230,13 @@ func (s *Server) handleCreateVoucher(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	accountingDate := vals["accounting_date"]
-	if locked, err := s.deps.Store.Entity(r.Context(), entityCode); err != nil {
-		entityReadFailed(w, err, entityCode)
-		return
-	} else if locked.ReportingStatus == "REVIEWED_AND_LOCKED" {
-		writeDetail(w, 400, "PERIOD_LOCKED: 該賬套已簽核封存，不可再新增憑證。")
-		return
-	}
-	periodPtr := &period
-	if _, err := ledger.ValidatePostingDate(accountingDate, periodPtr); err != nil {
+	if _, err := ledger.ValidatePostingDate(accountingDate, &period); err != nil {
 		writeDetail(w, 400, ledgerErrorMessage(err))
 		return
 	}
-	periods, err := s.deps.Store.Periods(r.Context(), entityCode)
-	if err != nil {
-		internalServerError(w)
-		return
-	}
-	if _, err := ledger.AssertWritable(entityCode, period, &accountingDate, periods); err != nil {
-		writeDetail(w, 400, ledgerErrorMessage(err))
+	// A REST draft is an operational entry, so a soft-closed month refuses it
+	// whoever prepares it, as the posting gate would.
+	if !s.assertDraftPostable(w, r.Context(), entityCode, period, accountingDate, false) {
 		return
 	}
 	lines, err := parseVoucherLines(rawLinesFromReqs(lineReqs))
@@ -467,9 +455,18 @@ func (s *Server) handleUpdateVoucher(w http.ResponseWriter, r *http.Request) {
 	if period != "" {
 		pp = &period
 	}
-	if _, err := ledger.ValidatePostingDate(date, pp); err != nil {
+	periodCode, err := ledger.ValidatePostingDate(date, pp)
+	if err != nil {
 		writeDetail(w, 400, ledgerErrorMessage(err))
 		return
+	}
+	_, dateChanges := updates["accounting_date"]
+	_, linesChange := updates["lines"]
+	if dateChanges || linesChange {
+		adjustmentByPerson := p.Row.IsHuman && ledger.IsAdjustingLayer(snapStr(snap, "entry_layer"))
+		if !s.assertDraftPostable(w, r.Context(), snapStr(snap, "entity_code"), periodCode, date, adjustmentByPerson) {
+			return
+		}
 	}
 	updated := cloneSnap(snap)
 	if _, ok := updates["accounting_date"]; ok {
@@ -480,7 +477,7 @@ func (s *Server) handleUpdateVoucher(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(val, &memo)
 		snapPutRaw(updated, "memo", strings.TrimSpace(memo))
 	}
-	if len(lineReqs) > 0 || func() bool { _, ok := updates["lines"]; return ok }() {
+	if len(lineReqs) > 0 || linesChange {
 		lines, err := parseVoucherLines(rawLinesFromReqs(lineReqs))
 		if err != nil {
 			if ae := voucherErrorDetail(err); ae != nil {
@@ -899,13 +896,8 @@ func (s *Server) handleReverseVoucher(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, 400, ledgerErrorMessage(err))
 		return
 	}
-	periods, err := s.deps.Store.Periods(r.Context(), entityCode)
-	if err != nil {
-		internalServerError(w)
-		return
-	}
-	if _, err := ledger.AssertWritable(entityCode, period, &accountingDate, periods); err != nil {
-		writeDetail(w, 400, ledgerErrorMessage(err))
+	adjustmentByPerson := p.Row.IsHuman && ledger.IsAdjustingLayer(snapStr(snap, "entry_layer"))
+	if !s.assertDraftPostable(w, r.Context(), entityCode, period, accountingDate, adjustmentByPerson) {
 		return
 	}
 	origNo := pyVoucherNo(snap)
@@ -1167,6 +1159,35 @@ func (s *Server) handleReviewJournal(w http.ResponseWriter, r *http.Request) {
 		out["note"] = res.Note
 	}
 	writeJSON(w, 200, out)
+}
+
+// assertDraftPostable refuses, before a draft is saved, what the posting
+// gate would refuse when the draft is approved (REQ-0037 gap 3, SRC-0034):
+// an entity whose reporting pack is signed, a month nobody opened, a locked
+// period overlapping the date, and a soft-closed month unless the draft is
+// an adjustment a person prepared (ledger.AssertPostable, REQ-0035 review
+// P2-4). It answers the refusal itself and reports whether the save may go
+// on. Posting still rechecks all of this inside its own transaction.
+func (s *Server) assertDraftPostable(w http.ResponseWriter, ctx context.Context, entityCode, periodCode, accountingDate string, adjustmentByPerson bool) bool {
+	ent, err := s.deps.Store.Entity(ctx, entityCode)
+	if err != nil {
+		entityReadFailed(w, err, entityCode)
+		return false
+	}
+	if ent.ReportingStatus == "REVIEWED_AND_LOCKED" {
+		writeDetail(w, 400, "PERIOD_LOCKED: 該賬套已簽核封存，不可再寫入憑證。")
+		return false
+	}
+	periods, err := s.deps.Store.Periods(ctx, entityCode)
+	if err != nil {
+		internalServerError(w)
+		return false
+	}
+	if _, err := ledger.AssertPostable(entityCode, periodCode, accountingDate, periods, adjustmentByPerson); err != nil {
+		writeDetail(w, 400, ledgerErrorMessage(err))
+		return false
+	}
+	return true
 }
 
 // entityReadFailed answers a failed entity read (REQ-0035 review P2-24):

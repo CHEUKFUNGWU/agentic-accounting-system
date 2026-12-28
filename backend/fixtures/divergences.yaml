@@ -12,10 +12,16 @@
 # recorded value re-baselines that value in place and lists it in the review
 # record.
 #
+# A requirement whose owner-accepted design changes a recorded flow (REQ-0037,
+# SRC-0034) registers that flow under the gap's ID (REQ-0037-G3); a single
+# changed value is re-baselined in place and listed in the requirement's
+# evidence.
+#
 # Schema (mechanically validated by internal/fixture.ValidateDivergences;
 # violations fail CI):
 #   entries:
-#     - finding: BL-XX        # SRC-0026 finding ID (or REV-Pn-n), unique per entry
+#     - finding: BL-XX        # SRC-0026 finding ID (or REV-Pn-n, or REQ-NNNN-Gn
+#                             # for a requirement gap), unique per entry
 #       module: <fixture module>
 #       scenario: <fixture case name; the file fixtures/<module>/<scenario>.json
 #                  must exist — that case is the finding's reproduction scenario>
@@ -255,3 +261,16 @@ entries:
       answers 400 EVIDENCE_NOT_FOUND and the steps after them change. The Go
       test replays the split with no evidence, free-text evidence and an
       uploaded receipt.
+  - finding: REQ-0037-G3
+    module: rest
+    scenario: bl04_date_period_cutoff
+    test: TestREQ0037QuarterLabelledDraftIsRefused
+    reason: >
+      The recording creates a draft under the 2026-Q4 label and then edits its
+      date. Since REQ-0035 review P2-4 the posting gate takes only a period
+      with a stored row, and periods are stored per month, so that draft could
+      never post. REQ-0037 gap 3 runs the posting gate's period rule before a
+      draft is saved, so the quarter-labelled create now answers 400
+      PERIOD_NOT_OPENED and the two edits after it have no draft. The Go test
+      replays the case: the three date and period refusals keep their
+      recorded answers and the quarter-labelled draft is refused.

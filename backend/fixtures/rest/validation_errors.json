@@ -614,6 +614,17 @@
       },
       "loc": [
        "body",
+       "period"
+      ],
+      "msg": "Field required",
+      "type": "missing"
+     },
+     {
+      "input": {
+       "debit_account_code": "6100"
+      },
+      "loc": [
+       "body",
        "credit_account_code"
       ],
       "msg": "Field required",
