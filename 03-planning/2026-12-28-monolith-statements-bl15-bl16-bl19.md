@@ -1,6 +1,6 @@
 # Plan: Monolith statements from the backend (BL-15, BL-16, BL-19)
 
-- Date: 2026-12-28. Draft for owner review. Nothing here is approved or implemented.
+- Date: 2026-12-28. Decisions D1–D4 accepted by the owner on 2026-12-28 ([SRC-0034](../01-inputs/2026-12-28-bl15-bl16-bl19-req-0037-design-request.md#decisions-2026-12-28)). Not implemented yet.
 - Request: [SRC-0034](../01-inputs/2026-12-28-bl15-bl16-bl19-req-0037-design-request.md)
 - Findings: [business logic audit](../07-reviews/2026-10-21-business-logic-audit.md) BL-15, BL-16, BL-19 (SRC-0016). Deferred out of REQ-0035 with consent ([SRC-0030](../01-inputs/2026-12-24-req-0035-p6-owner-decisions.md)); [ADR-0002](adr-0002-backend-golang-migration.md) §3.1 names the durable direction: the frontend consumes backend reporting.
 - Playbook: Bug fix for each finding ([engineering workflow](../00-rules/engineering-workflow.md#bug-fix)). The fix adds one read route, so the change counts as Medium: spec and design here, no tickets.

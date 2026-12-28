@@ -1,7 +1,7 @@
 # REQ-0037: REST control gaps left by the Go migration
 
 - Requirement: REQ-0037 ([pool entry](../../04-requirement-pool/requirement-pool.md)). Current status is kept only there; this work package does not change it.
-- Work package: drafted 2026-12-28 at the owner's request ([SRC-0034](../../01-inputs/2026-12-28-bl15-bl16-bl19-req-0037-design-request.md)). Draft for review: the definition is not approved, and the decisions in [design.md](design.md#decisions-for-the-owner) wait for the owner.
+- Work package: drafted 2026-12-28 at the owner's request ([SRC-0034](../../01-inputs/2026-12-28-bl15-bl16-bl19-req-0037-design-request.md)). The owner accepted the design's decisions E1–E6 on 2026-12-28 ([SRC-0034](../../01-inputs/2026-12-28-bl15-bl16-bl19-req-0037-design-request.md#decisions-2026-12-28)). REQ-0037's status is unchanged.
 - Sources: [SRC-0029](../../01-inputs/2026-12-24-req-0035-p5-owner-decisions.md) (deferral of P5 residual item 4), [P5 phase evidence, residual item 4](../../07-reviews/2026-12-19-req-0035-p5-phase-evidence.md#owner-ratification--residual-items), [P6 phase evidence](../../07-reviews/2026-12-24-req-0035-p6-phase-evidence.md) (B06 partial), [SRC-0033](../../01-inputs/2026-12-27-req-0035-review-owner-decisions.md) (P2-4 period rules)
 - Constraints: [ADR-0001](../../03-planning/adr-0001-agent-first-mcp-architecture.md), [ADR-0002](../../03-planning/adr-0002-backend-golang-migration.md), [accounting control matrix](../../03-planning/accounting-control-matrix.md)
 - Design: [design.md](design.md)

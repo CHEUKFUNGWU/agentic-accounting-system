@@ -1,6 +1,6 @@
 # REQ-0037 design
 
-- Date: 2026-12-28. Draft for owner review; nothing here is implemented.
+- Date: 2026-12-28. Decisions E1–E6 accepted by the owner on 2026-12-28 ([SRC-0034](../../01-inputs/2026-12-28-bl15-bl16-bl19-req-0037-design-request.md#decisions-2026-12-28)); nothing here is implemented yet.
 - Work package: [README](README.md). Request: [SRC-0034](../../01-inputs/2026-12-28-bl15-bl16-bl19-req-0037-design-request.md).
 - Code baseline: `main` at `af87974` (after PR #12 and PR #13). File and line references are to that commit, under `backend/`.
 - Labels follow [source-of-truth](../../00-rules/source-of-truth.md#reference-rules): Observed (read in the code or a fixture), Inferred, To confirm.
