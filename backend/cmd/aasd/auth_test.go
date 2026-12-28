@@ -261,11 +261,13 @@ func TestAuthResetPasswordRevokesSessionsAndAudits(t *testing.T) {
 	}
 }
 
-// The same first-password path on PostgreSQL. Skipped without AAS_TEST_PG_DSN.
-func TestAuthCreateUserPostgres(t *testing.T) {
+// pgFixture is a fixture on a fresh schema of AAS_TEST_PG_DSN; the test is
+// skipped without it.
+func pgFixture(t *testing.T) fixture {
+	t.Helper()
 	dsn := os.Getenv("AAS_TEST_PG_DSN")
 	if dsn == "" {
-		t.Skip("AAS_TEST_PG_DSN not set; PostgreSQL auth CLI test skipped")
+		t.Skip("AAS_TEST_PG_DSN not set; PostgreSQL CLI test skipped")
 	}
 	var raw [6]byte
 	_, _ = rand.Read(raw[:])
@@ -291,7 +293,7 @@ func TestAuthCreateUserPostgres(t *testing.T) {
 	scoped := u.String()
 
 	dir := t.TempDir()
-	f := fixture{
+	return fixture{
 		t:     t,
 		store: []string{"-data-dir", dir, "-database-url", scoped},
 		cfg: func() storeConfig {
@@ -302,6 +304,11 @@ func TestAuthCreateUserPostgres(t *testing.T) {
 		},
 		now: time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC),
 	}
+}
+
+// The same first-password path on PostgreSQL. Skipped without AAS_TEST_PG_DSN.
+func TestAuthCreateUserPostgres(t *testing.T) {
+	f := pgFixture(t)
 	if out, err := f.auth([]string{"create-user", "cpa-griffin", "-position", "CPA_ADVISOR"},
 		answers(firstPassword, firstPassword)); err != nil {
 		t.Fatalf("create-user: %v\n%s", err, out)

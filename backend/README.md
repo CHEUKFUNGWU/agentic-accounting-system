@@ -86,6 +86,18 @@ A fresh install seeds its human principals (`cpa-griffin`, `founder-director-01`
 
 `issue-key` prints `{"credentialId": ..., "token": "aas1...."}` once. Store the token in the agent's secret store and connect with `Authorization: Bearer <token>` to the matching `/mcp/<position>/` surface. Issue the replacement before revoking the old key for uninterrupted rotation; `revoke-key` takes the credential ID, not the token. `suspend` disables both sessions and keys of a person or an agent. Every command records an auth event.
 
+## Accounting periods
+
+Posting into a month needs a stored period for it (`PERIOD_NOT_OPENED` otherwise), and a fresh install seeds only 2026-09 to 2026-12. `aasd periods` is the local operator command that opens more months; it takes the same store flags as the server.
+
+```sh
+go run ./cmd/aasd periods open AU-OPC-01 -from 2027-01             # one month
+go run ./cmd/aasd periods open AU-OPC-01 -from 2027-01 -to 2027-12 # a range, at most 12 months
+go run ./cmd/aasd periods list AU-OPC-01
+```
+
+A month that already exists is left as it is and reported with its status, so a closed or locked period is never reopened, and a new month that would come before a closed or locked one is refused. Nothing opens future months automatically. A signed-in person can also open one month with `POST /api/v1/entities/{entity}/periods`.
+
 ## Migrations
 
 The goose set is one shared history per dialect; `migrations/README.md` is

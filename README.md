@@ -76,7 +76,7 @@ agentic-accounting-system/
 │   └── schema.sql                     # PostgreSQL 16+ DDL, Working Paper tables & balance proof triggers
 ├── backend/                           # Go backend (aasd); see backend/README.md
 │   ├── go.mod
-│   ├── cmd/aasd/                      # Server and local operator commands (aasd auth ...)
+│   ├── cmd/aasd/                      # Server and local operator commands (aasd auth, aasd periods)
 │   ├── migrations/                    # goose SQL migrations, SQLite and PostgreSQL
 │   ├── fixtures/                      # Golden fixtures and the expected-divergence registry
 │   └── internal/
